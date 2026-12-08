@@ -1,0 +1,14 @@
+PySide6-Essentials
+psutil
+huggingface_hub
+modelscope
+requests
+
+# 本地推理：仓库内自带官方预编译 Windows CPU wheel（py3-none-win_amd64），
+# 优先从 vendor 安装，免 CMake / VS 编译，也不依赖 GitHub 连通性。
+--find-links vendor
+llama-cpp-python==0.3.38 ; sys_platform == "win32" and platform_machine == "AMD64"
+numpy>=1.26
+diskcache>=5.6
+jinja2>=3.1
+typing-extensions>=4.5

@@ -1,0 +1,4 @@
+# 打包期依赖（运行时依赖见 requirements.txt）
+# PyInstaller 6.22.3：GPLv2 + bootloader exception，允许构建并分发闭源程序
+-r requirements.txt
+pyinstaller==6.22.3

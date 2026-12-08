@@ -1,0 +1,53 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.eggs/
+
+# ---- 发布产物 / 本地依赖包 ----
+build/
+dist/
+vendor/
+*.spec
+
+# ---- 软著等生成文档（源码、截图和 Markdown 保留） ----
+docs/*.pdf
+docs/*.docx
+docs/*.doc
+docs/*.odt
+
+# ---- 虚拟环境 ----
+venv/
+.venv/
+env/
+ENV/
+env.bak/
+
+# ---- IDE / 编辑器 ----
+.idea/
+.vscode/
+*.iml
+*.swp
+
+# ---- 测试与类型检查缓存 ----
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+pytest-cache-files-*/
+tests/.test-tmp/
+.coverage
+.coverage.*
+htmlcov/
+
+# ---- 系统文件 ----
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- 本地数据 / 日志 ----
+*.log
+models/
+downloads/
+config.local.json

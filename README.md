@@ -1,0 +1,1016 @@
+# FMzoz - 本地AI模型助手
+
+**当前版本：V1.0.1（正式版）**
+
+**本项目源代码采用 [Apache License 2.0](LICENSE) 许可。**
+
+> GitHub 仓库：<https://github.com/2r3K/FMzoz>
+
+一个帮助你在本地挑选并下载大语言模型的桌面工具：检测本机硬件（显卡、显存、内存），
+推荐"跑得动"的模型，并给出下载与放置指引；下载完成后可直接在软件内对话。
+
+> 第一次使用请先看 **[用户使用手册（User_Guide.md）](docs/User_Guide.md)**。
+>
+> 当前进度：**核心模块、真实数据界面、真实下载与断点续传、PyInstaller 打包、本地模型库、软件设置、
+> 本地 GGUF 对话均已完成；V1.0 体验升级（30 模型搜索、全网实时搜索、手动目录导入、卡片内大进度条）
+> 已落地，并新增加载前资源预检、简短回答模式，以及 V1.0.1 商业包装：像素图标、全局异常弹窗、
+> 桌面快捷方式与完整 traceback 日志**。
+
+## 界面预览
+
+![FMzoz 主界面](docs/v1_home.png)
+
+## 核心功能
+
+- **硬件检测与智能推荐**：读取 CPU、内存、NVIDIA 显卡/显存和存储路径，按“全显存 / 混合 / CPU / 放不下”推荐模型。
+- **本地模型库**：扫描默认目录与手动导入目录，支持打开文件夹、安全删除和后台异步刷新。
+- **全网模型搜索**：实时查询 HuggingFace 与 ModelScope，支持 GGUF 多版本选择、分片识别、断点续传。
+- **本地 GGUF 对话**：llama.cpp 本地推理，流式输出、Markdown、停止生成、简短回答模式。
+- **加载前资源预检**：内存/显存不足时提示“继续加载 / 退出加载”，避免点下按钮后卡死。
+- **商业级兜底**：像素图标、桌面快捷方式、全局异常“中箭”弹窗、完整 traceback 日志。
+- **绿色免安装**：Windows 10/11 64 位解压即用，不写注册表，模型与聊天数据不出本机。
+
+## 运行环境
+
+| 项目 | 要求 |
+| --- | --- |
+| 操作系统 | **Windows 10 / 11 64 位**（不支持 32 位、ARM64 绿色版） |
+| 内存 | 建议 8 GB 以上；7B 模型建议 16 GB |
+| 显卡 | 可选 NVIDIA 显卡；GPU 加速需另装 CUDA/Vulkan wheel |
+| 磁盘 | 至少 5–10 GB 空闲空间（取决于模型） |
+| 运行库 | Microsoft Visual C++ 2015-2022 Redistributable (x64) |
+| 源码环境 | Python 3.10+（推荐 3.12） |
+
+绿色版无需安装 Python；源码版请使用 Python 3.12 + 虚拟环境。
+
+## 开发与运行（源码）
+
+```powershell
+git clone https://github.com/2r3K/FMzoz.git
+cd FMzoz
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+
+# 基础依赖
+python -m pip install PySide6-Essentials psutil huggingface_hub modelscope requests numpy diskcache jinja2 typing-extensions
+
+# llama.cpp 官方预编译 Windows CPU wheel（仓库不提交 vendor/，需手动安装一次）
+python -m pip install "https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.38/llama_cpp_python-0.3.38-py3-none-win_amd64.whl"
+
+python main.py
+```
+
+也可以双击 `run.bat` 自动创建虚拟环境并安装依赖；日常启动可双击 `FMzoz.vbs`。
+
+> 仓库已在 `.gitignore` 中忽略 `vendor/`、`dist/`、`.venv/`、`__pycache__/` 和
+> `docs/` 下生成的 PDF/DOCX 软著材料。发布包与软著文档请在本地生成，不提交到 Git。
+
+## 鸣谢开源库
+
+FMzoz 站在这些优秀开源项目之上：
+
+- [PySide6 / Qt for Python](https://doc.qt.io/qtforpython/)：桌面界面与 Qt Widgets；
+- [llama-cpp-python](https://github.com/abetlen/llama-cpp-python) / [llama.cpp](https://github.com/ggerganov/llama.cpp)：本地 GGUF 推理；
+- [Hugging Face Hub](https://github.com/huggingface/huggingface_hub)：HuggingFace 模型搜索与下载；
+- [ModelScope](https://github.com/modelscope/modelscope)：魔搭社区模型搜索与下载；
+- [psutil](https://github.com/giampaolo/psutil)：CPU / 内存 / 磁盘检测；
+- [requests](https://github.com/psf/requests)、[NumPy](https://numpy.org/)：网络与数值依赖；
+- [PyInstaller](https://pyinstaller.org/)：Windows 绿色版打包；
+- [python-docx](https://github.com/python-openxml/python-docx)：软著文档生成（仅开发期）。
+
+第三方组件的完整许可证与合规说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+---
+
+## 许可证与合规（必读）
+
+FMzoz 计划闭源商业销售，因此代码库执行"许可证纯洁性"策略：**任何 GPL / AGPL / SSPL 系依赖
+都会让整个产品被迫开源，一律禁止引入**。审计结果与处置清单见
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+### 1. 本项目许可证
+
+- 源代码：**Apache License 2.0**（全文见 [LICENSE](LICENSE)）。
+- 允许闭源分发、修改与商用；保留版权声明与许可证副本、标注修改即可。
+- 本仓库内所有 `.py` 文件均属该许可范围。
+
+### 2. 第三方依赖与许可
+
+| 包 | 许可证 | 用途 | 结论 |
+| --- | --- | --- | --- |
+| PySide6-Essentials | LGPLv3 | GUI（QtCore / QtGui / QtWidgets） | 可商用，需履行 LGPLv3 义务 |
+| psutil | BSD-3-Clause | CPU / 内存 / 磁盘信息 | 可商用 |
+| huggingface_hub 2.6.0 | Apache-2.0 | HF 官方/镜像下载 | 可商用 |
+| modelscope 1.40.3 | Apache-2.0 | 魔搭仓库列表与元数据 | 可商用 |
+| requests 2.34.2 | Apache-2.0 | 魔搭公开直链下载 | 可商用 |
+| llama-cpp-python 0.3.38 | MIT | 本地 GGUF 推理（官方预编译 wheel） | 可商用 |
+| llama.cpp（wheel 内 DLL） | MIT | GGUF 加载与 token 生成 | 可商用 |
+| numpy / diskcache / jinja2 / MarkupSafe | BSD / Apache-2.0 | 推理依赖 | 可商用 |
+| pytest（仅开发） | MIT | 测试 | 不随产品分发 |
+
+**Qt / PySide6 的 LGPLv3 声明**：FMzoz 通过 Python 扩展模块**动态链接** Qt，未修改
+Qt / PySide6 / shiboken6 的任何源码。闭源商用分发时须履行：
+
+1. 随包提供 LGPLv3 许可证全文与本声明，保留 Qt 版权信息；
+2. 不修改 Qt 库文件，并保证最终用户可用自己构建的 Qt 版本替换（发布包中 Qt DLL 保持独立可替换）；
+3. **不得打包任何 GPLv3-only 的 Qt 模块**，包括 Qt Charts、Qt Data Visualization、Qt Virtual Keyboard、
+   Qt Quick 3D、Qt Graphs、Qt HTTP Server、Qt Network Authorization、Qt Canvas Painter 等；
+4. 若确需上述模块，唯一合规路径是购买 **Qt 商业许可**。
+
+本项目已从 `PySide6` 元包切换为 **`PySide6-Essentials`**，卸载了 `PySide6_Addons`（GPLv3-only 模块来源）、
+`PySide6_WebEngine`、`PySide6_Pdf`。发布构建时请再次确认产物中不含这些组件
+（依据：THIRD_PARTY_NOTICES.md 的 R-1，已于 2026-12-07 处置完成）。
+
+### 3. 模型权重与用户数据（重要）
+
+- FMzoz **不内置、不打包、不分发任何模型权重**，只提供模型元数据、推荐与下载能力。
+- 模型文件由用户经 `huggingface_hub` / `modelscope` 主动下载到本地目录，**其许可证由用户自行确认与承担**
+  （例如 Meta Llama Community License、Gemma Terms、Apache-2.0 等，彼此差异很大）。
+- 软件不对模型生成内容的合法性、准确性、版权与合规性作任何明示或默示保证；
+  因下载或使用模型产生的责任由用户承担。
+- 仓库禁止提交任何权重文件（`.gguf` / `.safetensors` / `.ckpt` / `.pt` / `.onnx` 等），
+  由 `tests/test_license_policy.py` 自动拦截。
+
+### 4. 新增依赖的准入规则
+
+- **允许**：Apache-2.0、MIT、BSD-2/3、ISC、PSF、Unlicense、Zlib、MPL-2.0（仅文件级，且不修改其源文件）。
+- **需评估**：LGPL-2.1/3.0（动态链接、不修改源码、可替换）、带 GPL 例外的构建工具（如 PyInstaller bootloader）。
+- **禁止**：GPL-2.0/3.0、AGPL-3.0、SSPL、CPAL、OSL、EUPL 等强传染性许可；UI 层特别禁止
+  **PyQt5 / PyQt6**（GPLv3 / 商业许可，非 LGPL），文档解析禁止 **PyMuPDF**（AGPL-3.0）。
+- 流程：查 PyPI 元数据 → 查 wheel 实际内容 → 更新 THIRD_PARTY_NOTICES.md → 跑
+  `pytest tests/test_license_policy.py`。
+
+## 技术栈
+
+| 用途     | 选型                                   |
+| -------- | -------------------------------------- |
+| 语言     | Python 3.10+（当前验证环境 3.12.10）   |
+| 界面     | PySide6-Essentials（LGPLv3）           |
+| 磁盘信息 | psutil（BSD-3-Clause）                 |
+| 模型下载 | huggingface_hub + modelscope（Apache-2.0） |
+| 本地推理 | llama-cpp-python 0.3.38 + llama.cpp（MIT，预编译 wheel） |
+| 打包     | PyInstaller 6.22.3（GPLv2 + 官方例外，仅构建期） |
+
+## 目录结构
+
+```text
+FMzoz/
+├── main.py                 # 启动入口
+├── run.bat                 # 双击启动（自动使用 .venv）
+├── debug.bat               # 带控制台的调试启动
+├── FMzoz.vbs               # 双击启动（无黑框）
+├── build.py                # PyInstaller 打包脚本（onedir + windowed）
+├── build.bat               # 双击打包
+├── requirements.txt        # 依赖清单（PySide6-Essentials / 下载 / 本地推理 wheel）
+├── requirements-build.txt  # 打包依赖（含 PyInstaller 固定版本）
+├── vendor/                 # 官方预编译 llama-cpp-python CPU wheel（免编译）
+├── README.md
+├── LICENSE                 # Apache License 2.0 官方全文
+├── THIRD_PARTY_NOTICES.md  # 第三方组件与许可证审计
+├── assets/
+│   ├── icon.png            # 用户绘制的像素风图标源图（512×512）
+│   └── icon.ico            # 多尺寸 Windows 图标（由 icon.png 生成）
+├── scripts/
+│   ├── network_doctor.py   # 全网搜索端点/代理自检与自动修复
+│   ├── make_icon.py        # icon.png → 多尺寸 icon.ico
+│   └── fix_network.bat     # Windows 双击自动修复入口
+├── docs/
+│   ├── User_Guide.md       # 小白用户手册（安装/选模型/下载/对话/FAQ）
+│   ├── ui_preview.png      # 界面预览图
+│   ├── v090_home.png       # V0.9 首次打开：硬件与推荐
+│   ├── v090_settings.png   # V0.9 设置页：下载源与版本号
+│   ├── v1_home.png         # V1.0 默认智能推荐
+│   ├── v1_search.png       # V1.0 搜索过滤（Code）
+│   ├── v1_import.png       # V1.0 导入本地模型目录
+│   ├── v1_download_progress.png # V1.0 卡片内大号下载进度
+│   ├── v1_remote_search.png # V1.0 全网实时搜索（HF + ModelScope）
+│   ├── v1_remote_loading.png # V1.0 居中“正在连接全球模型库...”加载态
+│   ├── v1_remote_load_more.png # V1.0 滚动到底部加载更多的底栏动画
+│   ├── v1_remote_loaded.png # V1.0 增量加载 25 条后的列表
+│   ├── v1_remote_gguf_select.png # V1.0 多 GGUF 版本选择框
+│   ├── v1_chat_scanning.png # 切到对话页时后台扫描模型 + 中央进度条
+│   ├── v1_library_scanning.png # 切到模型库时后台扫描 + 中央进度条
+│   ├── v1_load_fit_warning.png # 加载前资源不足警告（继续加载/退出加载）
+│   ├── v1_crash_dialog.png # 未捕获异常“中箭”弹窗
+│   ├── v1_icon.png         # 像素风图标预览
+│   ├── v1_welcome.png      # 首次启动欢迎提示
+│   ├── source_code.docx    # 软著源码：项目全部 .py 前30页+后30页
+│   ├── source_code_app.docx # 仅应用源码前30页+后30页（提交更清爽）
+│   ├── source_code_full.docx # 软著源码完整版
+│   ├── Software_Manual.docx # 软著软件说明书
+│   ├── download_preview.png# 真实下载中界面
+│   ├── chat_preview.png    # 本地对话（真实推理）
+│   ├── chat_loading_preview.png # 模型加载转圈状态
+│   └── LOCAL_INFERENCE.md  # 推理方案评估 / 安装 / Windows 风险
+├── .gitignore
+├── src/                    # 核心代码
+│   ├── __init__.py
+│   ├── core/               # 业务逻辑：存储规划 / 硬件检测 / 模型推荐 / 下载 / 模型库 / 推理
+│   │   ├── __init__.py
+│   │   ├── storage.py      # 存储路径规划（纯逻辑，无 GUI 依赖）
+│   │   ├── hardware.py     # 硬件检测（纯逻辑，无 GUI 依赖）
+│   │   ├── recommender.py  # 模型推荐（纯逻辑，无 GUI 依赖）
+│   │   ├── remote_search.py # 全网搜索 HF/ModelScope + 文件树解析（纯逻辑）
+│   │   ├── downloader.py   # 模型下载 + 本地断点/完成状态（纯逻辑）
+│   │   ├── library.py      # 本地 GGUF 扫描 / 安全删除（纯逻辑）
+│   │   ├── fit_check.py    # 加载前内存/显存可运行性预检（纯逻辑）
+│   │   ├── shortcut.py     # 打包版静默创建桌面快捷方式（PowerShell COM）
+│   │   ├── engine.py       # 本地推理：加载/卸载/流式生成 + 显存自动分层
+│   │   └── config.py       # JSON 设置持久化（纯逻辑，无 GUI 依赖）
+│   └── ui/                 # PySide6 界面
+│       ├── __init__.py
+│       ├── main_window.py  # 主窗口：导航 + 异步扫描 + 推荐 + 下载 + 对话
+│       ├── error_dialog.py # 未捕获异常“中箭”弹窗 + 完整 traceback 日志
+│       ├── workers.py      # ScanWorker / RemoteSearchWorker / RemoteFileWorker
+│       ├── style.qss       # 深色主题样式（打包时 --add-data）
+│       └── widgets/
+│           ├── __init__.py
+│           ├── hardware_panel.py  # 左侧硬件诊断面板
+│           ├── model_card.py      # 模型推荐卡片（下载/取消/继续/打开）
+│           ├── gguf_dialog.py     # 远程仓库多 GGUF 版本选择框
+│           ├── fit_dialog.py      # 加载前资源警告（继续加载/退出加载）
+│           ├── library_panel.py   # 本地模型库列表（打开/删除/空状态）
+│           ├── chat_panel.py      # 对话页（模型加载/气泡/Markdown/停止）
+│           └── settings_panel.py  # 设置页（路径/下载源/关于）
+└── tests/                  # 测试代码
+    ├── __init__.py
+    ├── conftest.py               # 把 tmp_path 放到项目内，适配受限环境
+    ├── test_smoke.py
+    ├── test_storage.py
+    ├── test_hardware.py
+    ├── test_recommender.py
+    ├── test_downloader.py
+    ├── test_remote_search.py       # 全网 API / 文件树 / GGUF 分片分组（全 Mock）
+    ├── test_ui_remote.py           # 全网模式 / 加载圈 / 卡片 / 版本选择（offscreen）
+    ├── test_network_doctor.py      # 端点选择 / 代理端口 / 配置修复（全 Mock）
+    ├── test_fit_check.py           # 加载前内存/显存估算（CPU/GPU/未知硬件）
+    ├── test_icon.py                # icon.png → 多尺寸 ICO
+    ├── test_shortcut.py            # 桌面快捷方式目标/图标/幂等/失败静默
+    ├── test_error_dialog.py        # 中箭弹窗文案/按钮/完整 traceback
+    ├── test_engine.py            # 推理参数 / GGUF 元数据 / 流式生成
+    ├── test_ui_download.py
+    ├── test_ui_search.py
+    ├── test_library.py
+    ├── test_ui_library.py
+    ├── test_config.py
+    ├── test_ui_settings.py
+    ├── test_ui_chat.py           # 对话 UI 状态流转（假引擎）
+    ├── test_ui_fit_dialog.py     # 加载前警告弹窗按钮
+    └── test_license_policy.py
+```
+
+## 存储路径规划（`src/core/storage.py`）
+
+`StorageManager` 只负责「返回数据」，不包含任何弹窗代码，UI 层根据决策标志自行弹窗。
+
+**配置优先**：构造时传入 `ConfigManager`，若 `model_save_path` 非空则直接使用该目录
+（`needs_confirmation=False`），不再扫描分区；配置为空才走下面的自动扫盘逻辑。
+这样设置页保存路径后无需重启，下载器与模型库都会跟着新目录走。
+
+决策流程：
+
+1. 用 `psutil.disk_partitions()` 枚举本地分区，排除光驱 / 只读介质，逐个取 `disk_usage`。
+2. 排除系统盘（默认取 `%SystemDrive%`，即 C:），在剩余分区中筛出 **剩余 > 50 GB**，
+   按剩余空间降序取最大的那个。
+3. 命中 → 推荐 `D:\AI_Base\fmzoz_models`，`needs_confirmation=True`（UI 弹确认框）。
+4. 未命中 → 回退到 `%LOCALAPPDATA%\fmzoz`（其 `models` 子目录即 `%LOCALAPPDATA%\fmzoz\models`），
+   `needs_warning=True`（UI 弹警告）。
+5. 用户确认后调用 `ensure_dirs(base_path)`，自动创建 `models` / `logs` / `configs`。
+
+```python
+from src.core.storage import StorageManager
+
+decision = StorageManager().recommend()
+print(decision.base_path, decision.needs_confirmation, decision.needs_warning)
+
+if decision.needs_confirmation:
+    # UI: 弹窗询问用户是否使用 decision.base_path
+    ...
+    StorageManager().ensure_dirs(decision.base_path)
+```
+
+## 硬件检测（`src/core/hardware.py`）
+
+`HardwareScanner().scan()` 返回纯数据 `HardwareInfo`，不含任何 GUI 代码。
+
+GPU 探测顺序（Windows）：
+
+1. `nvidia-smi --query-gpu=name,memory.total,memory.free`
+   （`subprocess` 调用并设置 `CREATE_NO_WINDOW`，不弹黑框）
+   → 名称 / 显存总量 / 当前可用显存都准确，`has_cuda=True`；
+2. 没有 NVIDIA 显卡或 nvidia-smi 不可用时回退：`wmic` → PowerShell CIM → 注册表，
+   枚举核显 / AMD 显卡，此时 `has_cuda=False`，`vram_available_gb=0`（拿不到实时可用显存）。
+
+CPU 型号在 Windows 上直接读注册表 `ProcessorNameString`（不依赖 WMI）；
+内存用 `psutil.virtual_memory()`。
+
+```python
+from src.core.hardware import HardwareScanner
+
+info = HardwareScanner().scan()
+print(info.cpu_name, info.ram_total_gb, info.gpu_name,
+      info.vram_total_gb, info.vram_available_gb, info.has_cuda)
+```
+
+`HardwareInfo` 字段：`cpu_name`、`ram_total_gb`、`ram_available_gb`、`gpu_name`、
+`vram_total_gb`、`vram_available_gb`、`has_cuda`，外加 `cpu_physical_cores`、
+`cpu_logical_cores`、`has_nvidia_gpu`、`gpu_vendor`、`gpu_source` 等诊断字段。
+
+## 模型推荐（`src/core/recommender.py`）
+
+`ModelRecommender` 只做纯逻辑计算，不依赖 GUI。输入 `HardwareInfo`，输出推荐计划：
+
+- `plan(hardware)` → `RecommendationPlan`（`primary` 首选、`fallback` 流畅退路、`alternatives` 备选、
+  `summary` 总述、`warnings` 警告、`tier` 档位）
+- `recommend(hardware)` → `list[ModelRecommendation]`（首选、退路、备选依次排列）
+
+选型规则（以 **总显存** 为准，不用可用显存，避免误杀）：
+
+| 条件 | 首选 |
+| --- | --- |
+| 显存 < 3 GB 或内存 < 8 GB | 1.5B Q4_K_M（红线降级） |
+| 3–4 GB | 3B Q4_K_M（全显存） |
+| 4–6 GB | 7B Q4_K_M（混合推理，速度适中） |
+| 6–8 GB | 7B Q4_K_M（全显存） |
+| 8–12 GB | 7B Q5_K_M（全显存） |
+| ≥ 12 GB | 14B Q4_K_M（全显存） |
+
+流畅退路固定为 1.5B Q4_K_M（极速但能力较弱），与首选并列展示；备选按场景补充代码、推理、英文模型。
+显存需求 = 权重文件 + KV cache/运行时开销（约 `0.4 GB + 0.08 × 参数量`，按 4K 上下文估算），
+tok/s 为经验范围，仅作量级参考。
+
+```python
+from src.core.hardware import HardwareScanner
+from src.core.recommender import ModelRecommender
+
+plan = ModelRecommender().plan(HardwareScanner().scan())
+print(plan.summary)
+for rec in plan.items:
+    print(rec.role_label, rec.model_name, rec.quant, rec.tok_s_text)
+```
+
+内置 **30 个**常见开源模型的 GGUF 版本（Qwen2.5 / Qwen2.5-Coder / Llama-3.2 / Llama-3.1 /
+Gemma-2 / Phi-3.5 / Mistral / Mistral-Nemo / DeepSeek-R1-Distill / CodeGemma / CodeQwen / Yi）。
+每条推荐都带 `model_license`、`requires_agreement` 和 `modelscope_repo_id`（魔搭仓库 ID，
+例如 `qwen/Qwen2.5-7B-Instruct-GGUF`）；选魔搭源时 UI 会把该 ID 传给下载器。
+30 个魔搭仓库 ID 已逐个通过 `HubApi.get_model_files()` 验证。
+
+### 搜索与刷新（V1.0）
+
+推荐页标题下方新增搜索栏：
+
+![搜索结果](docs/v1_search.png)
+
+- 默认空关键字：仍展示“智能推荐”5 条（首选 / 流畅退路 / 备选）；
+- 输入 `Qwen`、`Code`、`Llama`、`中文写作`、`推理` 等关键字时，实时过滤完整 30 个目录；
+- 多个关键字用空格分隔，必须全部命中（如 `qwen 7b`）；
+- 搜索结果按“全显存 → 混合 → CPU → 放不下”排序，越靠前越适合当前硬件；
+- 右上角“刷新”按钮重新执行硬件扫描与推荐，扫描期间带转圈动画，按钮禁用；
+- 搜索关键字在刷新后保留。
+
+```python
+recommender = ModelRecommender()
+plan = recommender.plan(hardware)              # 默认 5 条智能推荐
+hits = recommender.search("Code", hardware)    # 搜索完整 30 个目录
+```
+
+### 全网实时搜索（Hugging Face / ModelScope，V1.0）
+
+内置 30 个模型只是“开箱即用”的起步目录；要搜索任何新模型，把搜索框右侧的
+下拉框切到 **全网搜索**，输入关键词后按回车：
+
+![全网搜索](docs/v1_remote_search.png)
+
+- **后台线程**：`RemoteSearchWorker(QThread)` 查询 Hugging Face 与 ModelScope，
+  搜索期间显示居中的旋转加载圈“正在连接全球模型库...”，搜索框、下拉框与刷新按钮暂时禁用；
+- **Hugging Face**：`GET /api/models?search={q}&filter=gguf&sort=downloads&direction=-1`，
+  首批取 **20** 个 GGUF 仓库；翻页使用响应 `Link` 头里的 **cursor**，每次再取 5 个。
+  默认跟随设置里的镜像（`hf-mirror.com`），官方源可用时也可以在设置里切换；
+- **ModelScope**：`GET /openapi/v1/models?search={q}&sort=downloads&page_size=50&page_number=N`，
+  查询词自动追加 `GGUF` 并本地筛选，翻页使用 **page_number**；
+- **合并展示**：`RemoteFeed` 把两个源合并、按下载量排序；首批只展示 20 条，
+  之后每次向两个源各请求下一页 5 条，再展示合并后的下 5 条；
+- **无限滚动**：监听列表 `QScrollBar.valueChanged`，触底后 180ms 防抖再发请求；
+  底部显示“正在加载更多...”旋转圈，请求未返回前不会重复触发；
+- **加载失败重试**：只保留已加载列表，底部显示 **“加载失败，点击重试”**；
+  点击后重新请求同一页，不会丢弃或跳过已有结果；
+- **只显式搜索**：全网模式输入过程中完全不联网；只有点击搜索框旁的
+  **「搜索」** 按钮，或按 **回车**，才开始请求，避免输入第一个键就误触发；
+- **名称截断**：模型名超长时单行省略号（`...`），鼠标悬停可看完整名称；
+- **失败容错**：一个源失败时仍展示另一个源的结果；两个源都失败、断网、超时、
+  返回格式异常时，统一提示 **“网络请求失败，请稍后再试”**，不会崩溃。
+
+首次加载态：
+
+![连接全球模型库](docs/v1_remote_loading.png)
+
+触底加载更多（底栏旋转圈，不打断已有列表）：
+
+![加载更多](docs/v1_remote_load_more.png)
+
+纯数据层可直接复用：
+
+```python
+from src.core.remote_search import RemoteSearcher
+
+searcher = RemoteSearcher()                    # 默认官方站，可传 hf_endpoint=镜像
+hf = searcher.search_hf("qwen")                 # list[dict]，首批 20 条
+ms = searcher.search_modelscope("qwen")
+results, errors = searcher.search_all("qwen")  # (合并结果, 单源错误)
+searcher.close()
+```
+
+需要自己控制分页时，可直接用 `RemoteFeed`：
+
+```python
+from src.core.remote_search import RemoteFeed, RemoteSearcher
+
+feed = RemoteFeed(RemoteSearcher(), "qwen", initial_size=20, load_size=5)
+first = feed.initial()        # 20 条
+more = feed.load_more()       # 下 5 条，内部带 cursor/page 参数
+print(feed.has_more, feed.total)
+feed.close()
+```
+
+### 网络自检 / 自动修复（`scripts/network_doctor.py`）
+
+其他用户遇到“HuggingFace 网络请求失败”时，通常是镜像/官方站不可达、代理端口没启动，
+或 `download_source` 配置不匹配。运行：
+
+```powershell
+python scripts/network_doctor.py          # 只诊断
+python scripts/network_doctor.py --fix    # 自动选择可用端点并写回 settings.json
+```
+
+Windows 也可以直接双击 `scripts/fix_network.bat`。
+
+脚本会：
+
+1. 实测 `hf-mirror.com`、`huggingface.co`、`modelscope.cn` 三个端点；
+2. 检查 `HTTP(S)_PROXY` / `ALL_PROXY`；如果本地代理端口未监听，明确提示“端口冲突/代理未启动”；
+3. 选择可用的 HuggingFace 源，写入 `download_source`；
+4. 保留模型保存路径、手动导入目录等其它配置，不破坏用户数据；
+5. 两个 HF 端点都不可达时**不修改配置**，只提示先用 ModelScope 结果。
+
+UI 选择 HF 搜索端点时也以 `download_source` 为唯一事实来源：即使用户下载源选
+ModelScope，全网搜索的 HF 部分仍走 `hf-mirror.com`，不会误连官方站超时。
+
+### 点击下载时才解析文件树（动态 GGUF）
+
+远程仓库可能同时提供 Q4、Q5、Q8、FP16 等多个 GGUF。用户点击远程卡片的
+**下载** 后，软件先读取仓库文件树，再决定下载哪个文件：
+
+1. Hugging Face：`GET /api/models/{repo_id}/tree/main?recursive=true`；
+2. ModelScope：`HubApi.get_model_files(repo_id, revision="master")`；
+3. 遍历所有 `.gguf`；`-00001-of-00002` 这类分片自动合并成一个版本；
+4. 只有一个 GGUF：直接下载；
+5. 多个 GGUF：弹出 **“检测到多个 GGUF 文件，请选择要下载的版本”** 选择框：
+
+![多 GGUF 版本选择](docs/v1_remote_gguf_select.png)
+
+选择后，文件名通过 `file_names=` 传给下载器，不再依赖量化名匹配，因此
+`custom-model.gguf` 这种不含 `Q4_K_M` 字样的文件也能正确下载；断点续传状态
+同样按这些文件名检查。
+
+## 模型下载（`src/core/downloader.py`）
+
+下载层是可扩展的适配器架构：`BaseDownloader` 定义统一接口，
+`HFDownloader` 负责 Hugging Face 官方/hf-mirror，`ModelScopeDownloader` 负责魔搭；
+`DownloaderFactory` 按设置里的 `download_source` 返回对应实例。纯逻辑、不依赖 GUI。
+
+```python
+from src.core.config import ConfigManager
+from src.core.downloader import DownloaderFactory
+
+config = ConfigManager()
+dl = DownloaderFactory.create(config=config)   # 由配置决定 HF/Mirror/ModelScope
+handle = dl.download_async(
+    "Qwen/Qwen2.5-7B-Instruct-GGUF", "Q4_K_M",
+    modelscope_repo_id="qwen/Qwen2.5-7B-Instruct-GGUF",
+    on_progress=lambda p: print(f"{p.percent:.1f}% {p.speed_mb_s} MB/s"),
+)
+print(handle.result().primary_file)
+```
+
+要点：
+
+- **三种下载源**：`hf-mirror`（默认，国内加速）、`hf-official`（官方）、
+  `modelscope`（魔搭社区）；配置里同时保留 `use_mirror` 兼容字段。
+- **HF 适配器**：默认 `HF_ENDPOINT=https://hf-mirror.com`，支持官方源与自定义 endpoint；
+  在导入 huggingface_hub 前设置 `HF_HUB_DISABLE_XET=1`，并把 hub 的 URL 模板域名
+  同步为镜像，避免请求回流 huggingface.co。
+- **ModelScope 适配器**：用 `modelscope.hub.api.HubApi.get_model_files()` 获取仓库文件与大小，
+  按量化精确匹配 GGUF；传输走魔搭公开直链
+  `/api/v1/models/{id}/repo?Revision=master&FilePath=...`，因此仍然支持本项目的
+  `.part` + Range 断点续传、取消和进度回调。下载开始会打印
+  “尝试使用 ModelScope 下载 xxx”。
+- **精确挑文件**：本地推荐按 `.gguf` + 量化名（如 `q4_k_m`）匹配；
+  全网搜索则通过 `file_names=[...]` 下载文件树里用户选中的精确文件（可分片），
+  两种情况都绝不会拉 safetensors 或其它量化。
+- **真实断点续传**：自己维护稳定的 `<文件名>.part`，完成后原子改名为 `.gguf`；
+  取消、断网、进程被杀都不会丢进度。
+- **本地状态检测**：`inspect_local(repo_id, quant_type, file_names=...)` 不联网，
+  返回 `LocalModelState`（`LOCAL_COMPLETE` / `LOCAL_PARTIAL` / `LOCAL_NONE`）；
+  远程下载按文件树里的相对路径/文件名精确匹配，UI 据此切换“打开文件夹/继续下载”。
+- **进度回调**：`DownloadProgress` 含百分比、已下载字节、总字节、MB/s、ETA，节流 100ms/1%。
+- **许可确认**：`requires_agreement=True` 且未传 `license_accepted=True` 时抛
+  `LicenseAgreementRequired`，UI 弹窗确认后重试。
+- **不阻塞 GUI**：`download_async()` 返回 `DownloadHandle`（`wait/result/cancel`）；
+  回调运行在下载线程，UI 转成 Qt 信号再更新控件。
+
+### 卡片内大号下载进度（V1.0）
+
+下载开始时，当前模型卡片内部会展开一个醒目的深色进度面板：
+
+![卡片内下载进度](docs/v1_download_progress.png)
+
+- 22px 粗进度条 + 大号百分比 + `已下载 / 总大小 · MB/s`；
+- 其他卡片的“下载”按钮自动变暗禁用，搜索框和刷新按钮暂时禁用；
+- 下载完成后进度条变绿、显示 `✅ 下载完成，正在刷新库…`，随后卡片切换为“打开文件夹”；
+- 底部状态栏的细进度条仍保留，作为全局下载状态。
+
+## 软件设置（`src/core/config.py` + `settings_panel.py`）
+
+顶部导航第四项「设置」，包含模型存储路径、下载源、版本与免责声明。
+
+![设置页](docs/settings_preview.png)
+
+打包版选择「ModelScope（魔搭社区）」后真实下载 1.5B 模型的界面：
+
+![魔搭下载](docs/modelscope_preview.png)
+
+- **配置文件**：固定保存在 `%LOCALAPPDATA%\fmzoz\configs\settings.json`
+  （不受模型目录影响，避免“配置跟着模型路径跑”的循环依赖），UTF-8 JSON。
+- **字段**：`model_save_path`、`use_mirror`、`download_source`、`manual_scan_dirs`；
+  `download_source` 规范值为 `hf-mirror` / `hf-official` / `modelscope`，
+  同时兼容旧值 `mirror` / `official` 及 `hf` / `huggingface` / `ms` 等别名；
+  `manual_scan_dirs` 保存用户导入的本地模型目录，与默认下载路径分离。
+- **异常兜底**：JSON 损坏、非对象或字段类型不对时自动备份为
+  `settings.json.corrupt-<时间戳>` 并重置默认值；UTF-8 BOM 也能正常读取。
+- **路径联动**：保存后主窗口立即重建存储决策（优先使用 `model_save_path`），
+  刷新模型库并清空下载器的路径缓存；已下载文件不会自动迁移，UI 会提示。
+- **下载源联动**：保存后通过 `DownloaderFactory` 重建对应适配器（HF ↔ ModelScope），
+  同步更新 `HF_ENDPOINT`、hub URL 模板和后续下载端点，无需重启。
+- **关于**：FMzoz V1.0.1、Apache License 2.0，以及红线免责声明：
+  “本工具提供本地模型下载、硬件检测与本地推理，不提供任何联网生成式 AI 服务。
+  模型版权归原作者所有，生成内容由模型产生，请自行判断其准确性。”
+
+## 本地模型库（`src/core/library.py` + `library_panel.py`）
+
+顶部导航新增「硬件与推荐 / 本地模型库 / 对话体验」，右侧主体在推荐页、模型库页和对话页之间切换；
+切到模型库时磁盘扫描在后台线程执行，界面中央显示进度条，不再阻塞主线程；下载完成后进入模型库即可看到新文件。
+
+![本地模型库](docs/library_preview.png)
+
+模型库扫描中的中央进度层：
+
+![模型库扫描进度](docs/v1_library_scanning.png)
+
+V1.0 新增「导入本地模型」：选择任意文件夹后递归扫描其所有 `.gguf`，只把路径记入配置，
+**不移动、不复制**用户原文件；导入目录与默认下载目录相互独立。在对话体验中也能直接选择这些模型。
+
+![导入本地模型](docs/v1_import.png)
+
+没有模型时显示友好的空状态：
+
+![本地模型库空状态](docs/library_empty_preview.png)
+
+- **扫描**：默认目录来自 `StorageManager.recommend().base_path`；手动导入目录来自配置
+  `manual_scan_dirs`。两者都会递归查找 `*.gguf`（跳过 `.cache` 和隐藏目录）。
+  `_LibraryScanWorker(QThread)` 在后台执行，扫描期间显示中央遮罩、进度条，刷新/导入按钮禁用；
+  关闭窗口时会等待扫描线程结束，避免 QThread 被销毁。
+- **手动导入 API**：
+  - `manual_scan_dir(path)`：只扫描指定目录，返回模型列表；
+  - `add_manual_dir(path)`：加入导入列表并持久化到 `settings.json`；
+  - `scan_all()`：默认目录 + 所有导入目录，按绝对路径去重。
+- **名称解析**：优先用模型所在目录名（如 `Qwen2.5-7B-Instruct-Q4_K_M`），
+  去掉量化后缀和 `-GGUF`；根目录文件回退到文件名；分片后缀 `-00001-of-00002` 会被去掉。
+- **删除安全**：`delete_model(path)` 先 `resolve(strict=True)`，要求目标仍在默认目录
+  或任一已导入目录内、是普通文件且后缀为 `.gguf`；目录穿越 / 符号链接逃逸 / 非 GGUF 一律拒绝。
+  UI 还会再弹一次「删除后无法恢复」确认框，默认按钮是“否”。
+- **空状态**：没有模型时显示「暂未发现本地模型，快去左侧找找适合你的模型吧~」。
+- **打开文件夹**：每条卡片右侧调用 `os.startfile` 打开模型所在目录；删除后列表自动刷新。
+
+```python
+from src.core.config import ConfigManager
+from src.core.library import LocalModelManager
+
+manager = LocalModelManager(config=ConfigManager())
+models = manager.manual_scan_dir(r"E:\MyModels")  # 只扫描，不移动
+manager.add_manual_dir(r"E:\MyModels")            # 写入 manual_scan_dirs
+for model in manager.scan_all():                  # 默认目录 + 导入目录
+    print(model.name, model.size_text, model.path)
+```
+
+## 本地对话（`src/core/engine.py` + `chat_panel.py`）
+
+顶部导航新增「对话体验」：从本地模型库选择 `.gguf`，加载后即可在软件内对话。
+所有推理都在本机完成，不会上传对话内容。
+
+![本地对话](docs/chat_preview.png)
+
+加载中的转圈与状态文字（`正在将模型加载到显卡/内存...`）：
+
+![模型加载状态](docs/chat_loading_preview.png)
+
+### 为什么用 llama-cpp-python（预编译 wheel）
+
+- 直接读 GGUF，不需要 PyTorch / transformers，安装体积小；
+- `vendor/` 自带官方 **Windows 预编译 CPU wheel**（约 9.3 MB），不需要 CMake / Visual Studio；
+- MIT 许可，符合项目红线；需要 GPU 时可换官方 CUDA / Vulkan wheel，上层代码不变；
+- PyPI 只有 sdist，直接 `pip install llama-cpp-python` 会尝试源码编译，因此项目用
+  `--find-links vendor` 优先安装本地 wheel。
+
+完整的方案对比、安装命令与 Windows 报错处理见
+[`docs/LOCAL_INFERENCE.md`](docs/LOCAL_INFERENCE.md)。
+
+### 自动性能参数
+
+`LocalEngine` 接收 `HardwareInfo`，读取 GGUF 元数据里的 `block_count` / `context_length`，
+自动计算，用户不需要懂任何 llama.cpp 参数：
+
+| 参数 | 规则 |
+| --- | --- |
+| `n_gpu_layers` | 显存足够（模型 ≤ 显存 × 70%）时 `-1`（全部层）；否则按 `block_count × 显存 × 70% ÷ 模型大小` 分层 |
+| `n_ctx` | 默认 4096；内存紧张时自动降到 2048；不超过模型声明上限 |
+| `n_threads` | 物理核心数（上限 32） |
+| `n_batch` | 512 |
+
+- 4 GB 显存 + 4.4 GB 的 7B Q4：约 **20 层**放显卡；
+- 16 GB 显存：`-1`，全部层放显卡；
+- 当前安装的是 CPU-only wheel 时，`llama_supports_gpu_offload()` 为 False，
+  软件会把层数归零并显示“CPU 模式”，不会谎报 GPU 加速。
+
+### 加载前资源预检
+
+`src/core/fit_check.py` 在真正把权重复制进内存/显存前先做一次保守估算：
+
+- 权重按 GGUF 文件大小计算；KV cache + 运行时开销沿用推荐模块的
+  `0.4 GB + 0.08 × 参数量`，CPU 再预留 0.5 GB；
+- 有 GPU offload 时按 `n_gpu_layers / block_count` 拆分权重和 KV cache，
+  显存再预留 0.25 GB 计算缓冲；
+- 同时比较**当前可用**内存/显存，而不是只看总量；
+- 资源充足直接加载；**接近极限**或**明显不足**时弹窗，提供
+  **继续加载 / 退出加载** 两个按钮；
+- 判定只影响提示，不会偷偷改用户的选择；预检本身失败则放行并写状态栏。
+
+![加载前资源警告](docs/v1_load_fit_warning.png)
+
+实测同一台 16 GB / RTX 3050 Ti 笔记本（CPU-only wheel，可用内存约 8.6 GB）：
+
+| 模型 | 文件 | 预估内存 | 判定 |
+| --- | --- | --- | --- |
+| `deepseek-7b-f16.gguf` | 14.19 GB | 15.25 GB | 可能无法运行，弹窗 |
+| `deepseek-7b-q4.gguf` | 4.36 GB | 5.42 GB | 可以运行，直接加载 |
+
+### 简短回答模式
+
+对话的系统提示要求“先给结论、通常 3 句话以内、列举最多 5 点”，
+只有用户明确要求详细展开时才写长文；`max_tokens` 同时从 512 收紧到 256，
+避免小模型一开口就写一大段。
+
+### 异步与交互
+
+- 加载：`_ChatLoadWorker(QThread)`，界面显示自绘转圈 +「正在将模型加载到显卡/内存...」；
+- 扫描模型：`_ModelScanWorker(QThread)`，切到对话页时不再在主线程 `os.walk`；
+  扫描/加载期间对话页中央显示半透明遮罩、转圈和不确定进度条，页面仍可切走；
+- 模型列表带缓存：首次进入扫描一次，内容未变化时再次切回直接复用；下载完成、
+  模型库导入/删除或设置路径变化会让缓存失效；
+- 推理：`_ChatGenerateWorker(QThread)`，每个 token 通过 `chunk` 信号回主线程；
+- 气泡：用户靠右、AI 靠左；AI 完成后用 `QTextBrowser.setMarkdown()` 渲染 Markdown，
+  流式过程中先显示纯文本，避免每 token 重排；
+- 输入：Enter 发送、Shift+Enter 换行；生成中可点「停止」，当前 token 返回后结束；
+- 关闭：加载/生成线程最多等待 4 秒，未结束则阻止关闭并提示，防止 QThread 被销毁。
+
+### 已知边界
+
+- 只支持 `.gguf`；不是 GGUF 的文件/未下载完的 `.part` 会报错。
+- 模型上下文与显存强相关；超长对话会提示清空，UI 只保留最近 12 条 / 12k 字符。
+- 预编译 CPU wheel 使用 AVX2，极老的 CPU 可能无法运行；CUDA wheel 需匹配驱动。
+- 详细 Windows 风险（VC++ 运行库、DLL 被隔离、显存不足、中文路径等）见
+  [`docs/LOCAL_INFERENCE.md`](docs/LOCAL_INFERENCE.md#5-windows-常见报错)。
+
+```python
+from src.core.engine import LocalEngine
+from src.core.hardware import HardwareScanner
+
+engine = LocalEngine(hardware=HardwareScanner().scan())
+info = engine.load(r"D:\models\qwen2.5-7b-instruct-q4_k_m.gguf")
+print(info.plan.describe())          # GPU · 20/32 层 · 上下文 4096 · 6 线程
+
+for piece in engine.generate("你好", stream=True,
+                             messages=[{"role": "user", "content": "你好"}]):
+    print(piece, end="", flush=True)
+engine.unload()
+```
+
+## 界面（真实数据 + 异步扫描）
+
+![界面预览](docs/ui_preview.png)
+
+检测到未完成下载时的卡片状态（按钮变“继续下载”，并提示已下载字节）：
+
+![断点续传状态](docs/resume_preview.png)
+
+- 启动即显示加载态（左侧“正在扫描硬件…”，右侧提示），窗口不会因扫描卡死。
+- 顶部导航：「硬件与推荐」保持原有推荐/下载流程；「本地模型库」切换到磁盘模型列表，
+  切换时自动重新扫描；「对话体验」加载本地 GGUF 并流式对话；「设置」进入路径/下载源/关于页。
+- `ScanWorker(QThread)` 后台执行 `HardwareScanner().scan()`、`StorageManager().recommend()`、
+  `ModelRecommender().plan(hardware)`，通过 `hardware_ready` / `storage_ready` / `plan_ready`
+  信号回主线程更新界面。
+- 左侧 `HardwarePanel`：真实 CPU / 内存 / 显卡 / 显存，以及模型目录与状态（待确认 / 回退）。
+- 右侧：按 `plan.items` 动态生成 `ModelCard`（首选蓝色高亮、退路绿色描边、备选灰色），
+  每次刷新先清空旧卡片，不会重复叠加。
+- 状态栏：扫描状态 + 存储路径；`needs_warning` 时顶部出现黄色告警横幅；
+  `needs_confirmation` 时不在启动阶段弹窗，只在用户点“下载”时弹路径确认框（可自定义目录）。
+- 下载流程：存储确认 → 模型许可确认（`requires_agreement`）→ 后台 `download_async()`；
+  进度条实时显示百分比与 MB/s，按钮切换为“取消”，完成后变“打开文件夹”；失败显示红色错误横幅。
+- **断点续传提示**：启动渲染卡片时就会检查本地目录。若发现未完成文件，卡片显示
+  「⏸ 检测到未下载完成的文件（已下载 X MB）」，按钮变“继续下载”；点击后再弹窗确认
+  「检测到未下载完成的文件，将为您继续断点续传」，确认才继续。取消 / 网络失败后也会自动刷新成续传态
+  （下载器会保留 `.part`，下次带 Range 从断点继续）。
+- **已完成直达**：目录里已有完整 `.gguf` 时，按钮直接显示“打开文件夹”，点击用
+  `explorer /select` 打开所在目录并选中模型文件；即使误点“下载”也不会重新下载。
+- 容错：扫描异常降级为“未知设备 + CPU 兜底方案”，`ScanWorker.failed` 只提示不崩溃。
+
+## 打包发布（PyInstaller）
+
+```powershell
+# 首次会按 requirements-build.txt 安装 PyInstaller；之后直接打包
+.\.venv\Scripts\python.exe build.py
+# 或双击 build.bat（带 UTF-8 输出，失败会暂停）
+```
+
+产物是整个 `dist\FMzoz\` 目录，可压缩后拷贝到其它 Windows 10/11 64 位电脑，
+终端用户无需安装 Python：
+
+![打包版运行界面](docs/package_preview.png)
+
+```text
+dist/FMzoz/
+├── FMzoz.exe                  # 启动器（约 19 MB，含 llama.cpp 调用）
+├── LICENSE                    # Apache-2.0
+├── THIRD_PARTY_NOTICES.md     # 合规声明
+├── README.md
+└── _internal/                 # Python 运行时、PySide6、llama_cpp DLL、numpy、style.qss、icon.ico
+```
+
+打包参数与取舍：
+
+- `--onedir`（不是 `--onefile`）：启动快，不需要每次解压到临时目录，也更不容易被杀软误报；
+- `--windowed`：无黑色控制台窗口；
+- `--icon assets/icon.ico`：`build.py` 在图标缺失时用 Qt 现场生成多尺寸 ICO，无需 Pillow；
+- `--add-data src/ui/style.qss;src/ui` 与 `--add-data assets/icon.ico;assets`：保证深色主题和图标不丢；
+- `--exclude-module PySide6.QtDesigner`（GPLv3）、`QtNetwork`、`QtSql`、`QtSvg`、`QtQml`、
+  `QtWebEngine*`、`QtCharts`、`QtMultimedia` 等未使用模块；同时排除 `hf_xet`（镜像不代理 Xet）
+  与 `llama_cpp.server`（不带 FastAPI 服务端）；
+- `--collect-all llama_cpp`：把 `llama_cpp/lib/*.dll`、ggml 后端和 chat template 一起收进
+  `_internal`，否则打包后会出现 `DLL load failed`；
+- 打包结束自动把 `LICENSE` / `THIRD_PARTY_NOTICES.md` / `README.md` / `docs/` 复制进产物，
+  并检查产物内没有 `QtDesigner.pyd` / `QtNetwork.pyd`；随后删除未使用的
+  `opengl32sw.dll`、`Qt6Network.dll` 与 llama_cpp 的 `.lib` 静态库，再统计体积。
+
+本机实测：目录约 **139.65 MiB / 357 个文件**（`FMzoz.exe` 19.14 MiB）。
+与引入本地推理前的 **101.10 MiB** 相比增加 **38.23 MiB**，主要来自：
+
+| 新增内容 | 约占 |
+| --- | --- |
+| `llama_cpp` 包 + `llama.dll` / `ggml*.dll` | 8.0 MiB |
+| numpy + numpy.libs（OpenBLAS） | 26.3 MiB |
+| 文档/截图（User Guide、V0.9 截图） | 0.4 MiB |
+| 其它 | 约 2.4 MiB |
+
+冷启动 1 秒内出界面，无控制台黑框；硬件检测、下载目录识别与打包版本地推理均已验证。
+
+### 绿色版 zip
+
+```text
+dist/FMzoz_v1.0.1_win64_green.zip     # 64 MiB 左右
+dist/FMzoz_v1.0.1_win64_green.zip.sha256
+```
+
+- 校验文件与 zip 放在同一目录，可用
+  `Get-FileHash .\FMzoz_v1.0.1_win64_green.zip -Algorithm SHA256` 对照；
+- zip 根目录直接是运行文件，`_internal` 内是纯运行环境，**不含 `vendor/` 和任何
+  `.whl` / `.tar.gz` 安装包**（`build.py` 会自动检查，发现泄漏即失败）；
+- 根目录直接双击 `FMzoz.exe`；第一次启动会自动在桌面创建
+  `FMzoz - 本地AI助手.lnk` 快捷方式，之后从桌面启动即可；
+- 根目录附带 `【必看】第一次运行说明.txt`，写清解压、拦截、VC++ 运行库与模型配置；
+- 同时附带 `README.md` 与 `docs/User_Guide.md`；
+- 解压后运行，不要直接在压缩包里双击。
+当前窗口默认 1180×760，屏幕较小时会自动收缩到可用区域内。
+
+## V1.0 商业级包装（图标 / 异常 / 快捷方式）
+
+### 像素风应用图标
+
+![像素风图标](docs/v1_icon.png)
+
+- 源图：`assets/icon.png`（512×512 像素风）；
+- 转换：`.venv\Scripts\python.exe scripts\make_icon.py`，生成
+  `16/20/24/32/40/48/64/128/256` 共 9 个尺寸的 `assets/icon.ico`；
+- `build.py` 检测到 `icon.png` 比 `icon.ico` 新时会自动重建，也可显式
+  `--icon-from-png`；
+- `main.py` 启动时设置 `QApplication.setWindowIcon()`，并调用
+  `SetCurrentProcessExplicitAppUserModelID("FMzoz.LocalAI.1.0")`，让任务栏、
+  窗口左上角与 exe 文件使用同一套图标。
+
+### “中箭”异常捕获器
+
+`sys.excepthook` 被替换为自定义处理器：未捕获异常会把**完整 traceback**追加到
+`%LOCALAPPDATA%\fmzoz\logs\fmzoz.log`，然后弹出：
+
+![中箭异常弹窗](docs/v1_crash_dialog.png)
+
+- 标题：**发生了一点小意外**
+- 文案：**软件的右腿膝盖上突然中了一箭，请点击下方按钮查看发生了什么并提交给开发者。**
+- **《按钮》**：用系统默认程序打开 `fmzoz.log`，方便复制给开发者；
+- **《退出》**：调用 `QApplication.exit(1)` 优雅退出；
+- 日志目录不可写时自动退到系统临时目录，仍保留完整 traceback。
+
+调试入口：`FMzoz.exe --crash-test` 会故意抛出一个未捕获异常，用于验收弹窗链路。
+
+### 首次启动静默创建桌面快捷方式
+
+打包环境（`sys.frozen == True`）启动最早阶段，在后台线程调用 PowerShell
+`WScript.Shell` 检查并创建：
+
+```text
+桌面\FMzoz - 本地AI助手.lnk
+```
+
+- 目标：当前 `FMzoz.exe`；
+- 工作目录：exe 所在目录；
+- 图标：exe 内嵌图标（`IconLocation = "<exe>,0"`）；
+- 已存在则跳过，幂等；
+- 权限不足 / 桌面不可写 / PowerShell 失败时直接 `pass`，绝不弹窗、不阻塞启动；
+- 自动化验收可用 `FMZOZ_DESKTOP_DIR` 把桌面重定向到临时目录。
+
+## V1.0.1 体验修补
+
+- **首次启动引导**：第一次打开时在“硬件与推荐”页顶部显示欢迎横幅，提示完全本地运行
+  与下载源切换；显示后写入 `first_run_tip_shown`，之后不再打扰。截图见
+  `docs/v1_welcome.png`。
+- **VC++ 运行库防呆**：启动最早期检查 System32 下的 `msvcp140.dll` / `vcruntime140*.dll`；
+  缺失时提示安装微软运行库，并提供“仍然启动 / 退出”两个选择。
+- **未签名提示**：设置页免责声明下方新增 Windows Defender / 360 拦截说明。
+- **首次运行说明**：绿色包根目录新增 `【必看】第一次运行说明.txt`。
+- **软著材料**：`scripts/make_copyright_docs.py` 一键生成 `source_code.docx`（项目全部 .py
+  的前30页+后30页，50行/页）、`source_code_app.docx`（仅应用源码提交版）、
+  `source_code_full.docx` 与 `Software_Manual.docx`。首次使用先安装
+  `requirements-docs.txt`（python-docx），然后运行脚本；Word 已安装时会同时导出 PDF。
+
+## 环境搭建（venv，推荐）
+
+> GitHub 仓库已在 `.gitignore` 中排除 `vendor/`。克隆后请按上面的
+> “开发与运行”安装官方预编译 wheel；只有本地维护者目录里存在 `vendor/` 时，
+> 才能直接使用 `pip install -r requirements.txt`。
+
+```powershell
+cd FMzoz
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+`requirements.txt` 中的 `llama-cpp-python` 会优先使用 `vendor/` 内自带的官方**预编译 CPU wheel**，
+不会触发 CMake / Visual Studio 编译，也不依赖 GitHub 连通性；GitHub 慢时可参考
+[`docs/LOCAL_INFERENCE.md`](docs/LOCAL_INFERENCE.md) 的镜像命令。
+如果需要 NVIDIA GPU 加速，换装官方 CUDA wheel 即可，软件无需改代码。
+
+PowerShell 若提示"禁止运行脚本"，临时放开策略后再激活：
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\.venv\Scripts\Activate.ps1
+```
+
+不想激活时，也可以直接调用虚拟环境里的解释器：
+
+```powershell
+.\.venv\Scripts\python.exe main.py
+```
+
+## 运行
+
+**日常启动：直接双击 `FMzoz.vbs`。** `wscript.exe` 是 GUI 程序，配合 `pythonw.exe`，
+**全程没有黑色命令窗口**，最适合给新手用。
+
+| 场景 | 双击 | 说明 |
+| --- | --- | --- |
+| 日常打开 | `FMzoz.vbs` | 无黑框，直接出界面 |
+| 首次安装 / 修依赖 | `run.bat` | 会短暂出现命令行窗口，用于创建 venv、安装依赖 |
+| 启动报错排查 | `debug.bat` | 保留控制台并打印完整错误 |
+| 直接跑 main.py | `main.py` | 会有黑框（系统 Python 控制台）；缺 PySide6 时自动切到 .venv |
+
+命令行等价做法：
+
+```powershell
+cd D:\AI_Base\FMzoz
+.\run.bat
+# 或直接用虚拟环境解释器
+.\.venv\Scripts\python.exe main.py
+```
+
+启动后窗口标题为 `FMzoz - 本地AI模型助手`，先显示扫描加载态，约 0.3 秒后
+回填真实硬件信息与推荐列表。
+
+### 启动失败怎么排查
+
+1. 用 `debug.bat` 启动：保留控制台并打印完整报错。
+2. 运行环境自检：
+
+   ```powershell
+   .\.venv\Scripts\python.exe main.py --doctor
+   ```
+
+3. 查看日志：`%LOCALAPPDATA%\fmzoz\logs\fmzoz.log`（未捕获异常都会写入）。
+4. 常见原因：
+   - 用错解释器 → 必须用 `.venv\Scripts\python.exe`（`.vbs` / `run.bat` 已处理）。
+   - 依赖缺失 → `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`。
+   - Qt 运行库损坏 → 重装 `PySide6-Essentials`。
+
+## 测试
+
+```powershell
+pip install pytest
+python -m pytest tests -q
+```
+
+查看本机真实存储规划 / 硬件信息（`-s` 才会显示 print 输出）：
+
+```powershell
+python -m pytest tests/test_storage.py -q -s
+python -m pytest tests/test_hardware.py -q -s
+python -m pytest tests/test_recommender.py -q -s
+python -m pytest tests/test_downloader.py -q
+python -m pytest tests/test_remote_search.py -q
+python -m pytest tests/test_ui_remote.py -q
+python -m pytest tests/test_network_doctor.py -q
+python -m pytest tests/test_engine.py -q
+python -m pytest tests/test_library.py -q
+python -m pytest tests/test_ui_library.py -q
+python -m pytest tests/test_ui_search.py -q
+python -m pytest tests/test_ui_chat.py -q
+python -m pytest tests/test_config.py -q
+python -m pytest tests/test_ui_settings.py -q
+python -m pytest tests/test_smoke.py -q
+```
+
+当前共 **276 个测试**（`pytest tests -q`）：新增全网 API 解析、HF cursor 分页、
+ModelScope page_number 分页、20+5 增量 Feed、滚动触底与防抖、加载失败重试、
+断网/超时/异常 JSON/空仓库、HF 文件树、ModelScope SDK 文件树、GGUF 分片分组、
+多版本选择框、显式文件名下载、长名称省略号、网络自检端点选择/代理端口/配置修复、
+加载前 CPU/GPU 内存显存估算、警告弹窗“继续加载/退出加载”、慢速磁盘扫描不阻塞切页、
+对话页/模型库中央扫描与加载进度层、模型库导入/删除后的异步刷新、简短回答提示与 token 上限、
+像素图标 PNG→ICO 全尺寸转换、桌面快捷方式目标/图标/幂等/失败静默、中箭弹窗文案与完整
+traceback 日志、首次启动提示只显示一次、VC++ 运行库缺失检测、数字签名提示，以及搜索过滤/
+刷新动画、手动目录、卡片内进度、配置字段等用例；原有硬件、推荐、下载、存储、模型库、
+对话与合规测试保持全绿。
+`tmp_path` 由 `tests/conftest.py` 放到项目内，避免受限 Windows 临时目录导致误报。
+
+打包版推理链路自检（不启动 GUI，结果写入
+`%LOCALAPPDATA%\fmzoz\logs\engine-smoke.json`）：
+
+```powershell
+.\dist\FMzoz\FMzoz.exe --engine-smoke "D:\models\qwen2.5-1.5b-instruct-q4_k_m.gguf"
+```
+
+许可证合规检查（CI 必跑）：
+
+```powershell
+python -m pytest tests/test_license_policy.py -q
+```
+
+（pytest 暂未写入 requirements.txt，属于开发期可选依赖。）
+
+## 分发与兼容性
+
+当前已提供 `build.py`（PyInstaller `--onedir`）生成免安装版，终端用户无需 Python。
+正式对外发布前还建议：
+
+1. **固定依赖版本**：运行时用 `requirements.txt`，打包用 `requirements-build.txt`；
+   重要发布可再生成 `pip freeze > requirements.lock`。
+2. **最低系统要求**：Windows 10/11 64 位（Qt 6 不支持 Win7/8），写进安装包说明。
+3. **干净环境验证**：在没装过 Python 的 Windows Sandbox / Hyper-V / VMware 里跑打包版，
+   这是"大部分电脑能运行"的唯一可靠验证。
+4. **测试矩阵**：
+   - 显卡：NVIDIA / AMD / 仅核显 / 无独显（应自动降级为 CPU 兜底）
+   - 内存：8 GB / 16 GB；磁盘：只有 C 盘、C 盘空间不足（应触发 AppData 回退警告）
+   - 路径：中文用户名、带空格路径；权限：普通用户（不要求管理员）
+   - 屏幕缩放：100% / 125% / 150%
+   - 网络：首次启动离线、镜像不可达
+5. **代码签名**：商业分发建议购买 Authenticode 证书并签名，
+   否则 SmartScreen 会拦截"未知发布者"，也更容易被安全软件误报。
+6. **许可证合规**：打包时排除 GPL-only Qt 模块与 `PySide6.QtDesigner`，
+   随包附 LGPLv3 文本（详见 THIRD_PARTY_NOTICES.md）。
+7. **错误可见**：保留 `%LOCALAPPDATA%\fmzoz\logs\fmzoz.log` 与启动失败弹窗，方便用户反馈。
+
+## 后续计划
+
+1. 干净虚拟机测试打包产物（Windows Sandbox），覆盖 100% / 125% / 150% 缩放。
+2. 校准 tok/s 与体积估算（实测后更新推荐数据）。
+3. 可选：提供 CUDA / Vulkan 的一键安装脚本（当前默认 CPU wheel，GPU 用户手动换装）。
+4. 商业发布前做 Authenticode 代码签名。
