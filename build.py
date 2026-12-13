@@ -38,11 +38,14 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = Path(__file__).resolve().parent
 VENV_PYTHON = ROOT / ".venv" / "Scripts" / "python.exe"
 ENTRY = ROOT / "main.py"
+SETUP_ENTRY = ROOT / "scripts" / "setup_launcher.py"
 ICON = ROOT / "assets" / "icon.ico"
 PNG_ICON = ROOT / "assets" / "icon.png"
 DIST = ROOT / "dist"
 BUILD = ROOT / "build"
 NAME = "FMzoz"
+SETUP_NAME = "FMzoz_Setup"
+SETUP_DISPLAY_NAME = "【点击这里启动】FMzoz_Setup.exe"
 
 ICON_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 
@@ -103,6 +106,8 @@ PY_EXCLUDES = (
 DATA_FILES = (
     (ROOT / "src" / "ui" / "style.qss", "src/ui"),
     (ROOT / "assets" / "icon.ico", "assets"),
+    # DLC 缺失 worker 时，主程序可从 _internal 自动补齐 trainer_worker.py
+    (ROOT / "src" / "core" / "heavy_worker.py", "src/core"),
 )
 
 # 分发目录里必须保留的合规文件
@@ -302,7 +307,7 @@ def ensure_pyinstaller(no_install: bool) -> None:
             raise SystemExit(
                 "未安装 PyInstaller。请先运行：.venv\\Scripts\\python.exe -m pip install -r requirements-build.txt"
             )
-        print("[2/4] 未检测到 PyInstaller，正在安装…")
+        print("[2/5] 未检测到 PyInstaller，正在安装…")
         requirements = ROOT / "requirements-build.txt"
         target = (
             ["-r", str(requirements)]
@@ -328,6 +333,53 @@ def _dir_size(path: Path) -> int:
     return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
 
 
+def _build_setup_launcher(app_dir: Path, *, clean: bool = False) -> Path:
+    """把 scripts/setup_launcher.py 打成根目录的单文件引导程序。"""
+    if not SETUP_ENTRY.is_file():
+        raise SystemExit(f"找不到启动器入口：{SETUP_ENTRY}")
+
+    setup_dist = DIST / "_setup"
+    setup_build = BUILD / "setup"
+    command = [
+        sys.executable,
+        "-m",
+        "PyInstaller",
+        "--noconfirm",
+        "--onefile",
+        "--windowed",
+        "--name",
+        SETUP_NAME,
+        "--icon",
+        str(ICON),
+        "--distpath",
+        str(setup_dist),
+        "--workpath",
+        str(setup_build),
+        "--specpath",
+        str(setup_build),
+        "--paths",
+        str(ROOT),
+        "--log-level",
+        "WARN",
+        str(SETUP_ENTRY),
+    ]
+    if clean:
+        command.append("--clean")
+    print("[4/5] 生成极简解压启动器…")
+    result = subprocess.call(command, cwd=str(ROOT), stderr=subprocess.STDOUT)
+    if result != 0:
+        raise SystemExit(f"启动器打包失败（exit {result}）")
+
+    built = setup_dist / f"{SETUP_NAME}.exe"
+    if not built.is_file():
+        raise SystemExit(f"启动器打包结束但找不到 {built}")
+    target = app_dir / SETUP_DISPLAY_NAME
+    shutil.copy2(built, target)
+    shutil.rmtree(setup_dist, ignore_errors=True)
+    shutil.rmtree(setup_build, ignore_errors=True)
+    return target
+
+
 def build(args: argparse.Namespace) -> int:
     if not ENTRY.is_file():
         raise SystemExit(f"找不到入口文件：{ENTRY}")
@@ -339,18 +391,18 @@ def build(args: argparse.Namespace) -> int:
     if args.icon_from_png or png_newer:
         if not PNG_ICON.is_file():
             raise SystemExit(f"找不到图标源文件：{PNG_ICON}")
-        print(f"[1/4] 从 icon.png 生成图标：{ICON}")
+        print(f"[1/5] 从 icon.png 生成图标：{ICON}")
         generate_icon_from_png(PNG_ICON, ICON)
     elif args.force_icon or not ICON.is_file():
-        print(f"[1/4] 生成占位图标：{ICON}")
+        print(f"[1/5] 生成占位图标：{ICON}")
         generate_icon(ICON)
     else:
-        print(f"[1/4] 使用现有图标：{ICON}（{_human_size(ICON.stat().st_size)}）")
+        print(f"[1/5] 使用现有图标：{ICON}（{_human_size(ICON.stat().st_size)}）")
 
     ensure_pyinstaller(args.no_install)
     import PyInstaller
 
-    print(f"[2/4] PyInstaller {PyInstaller.__version__}")
+    print(f"[2/5] PyInstaller {PyInstaller.__version__}")
 
     try:
         import llama_cpp
@@ -394,10 +446,14 @@ def build(args: argparse.Namespace) -> int:
         "llama_cpp",
         "--collect-data",
         "llama_cpp",
+        "--hidden-import",
+        "pypdf",
         "--add-data",
         f"{DATA_FILES[0][0]};{DATA_FILES[0][1]}",
         "--add-data",
         f"{DATA_FILES[1][0]};{DATA_FILES[1][1]}",
+        "--add-data",
+        f"{DATA_FILES[2][0]};{DATA_FILES[2][1]}",
         "--log-level",
         "WARN",
     ]
@@ -409,7 +465,7 @@ def build(args: argparse.Namespace) -> int:
     command.append(str(ENTRY))
 
     started = datetime.now()
-    print("[3/4] 运行 PyInstaller（首次约 1-3 分钟）…")
+    print("[3/5] 运行 PyInstaller（首次约 1-3 分钟）…")
     print("      " + " ".join(command[:8]) + " …")
     result = subprocess.call(
         command, cwd=str(ROOT), stderr=subprocess.STDOUT
@@ -479,11 +535,14 @@ def build(args: argparse.Namespace) -> int:
     if pruned:
         print(f"      裁剪运行库 : 删除未使用 Qt DLL / llama .lib（{_human_size(pruned)}）")
 
+    setup_exe = _build_setup_launcher(app_dir, clean=args.clean)
+
     total = _dir_size(app_dir)
     elapsed = (datetime.now() - started).total_seconds()
-    print("\n[4/4] 打包完成")
+    print("\n[5/5] 打包完成")
     print(f"      产物目录 : {app_dir}")
     print(f"      可执行文件 : {exe}（{_human_size(exe.stat().st_size)}）")
+    print(f"      解压启动器 : {setup_exe}（{_human_size(setup_exe.stat().st_size)}）")
     print(f"      目录总体积 : {_human_size(total)}")
     print(f"      耗时       : {elapsed:.1f} 秒")
 

@@ -53,26 +53,39 @@ from ..core.hardware import HardwareInfo
 from ..core.library import LocalModelManager
 from ..core.recommender import (
     FIT_REMOTE,
+    ROLE_MATCH,
+    ROLE_RECOMMENDED,
     ROLE_REMOTE,
     ModelRecommendation,
     ModelRecommender,
     RecommendationPlan,
 )
+from ..core.remote_fit import RemoteRisk, assess_remote_risk, smart_query
 from ..core.remote_search import (
     HF_ENDPOINT,
     HF_MIRROR_ENDPOINT,
     NETWORK_ERROR_MESSAGE,
+    TECH_TAGS,
     RemoteFeed,
     RemoteFeedPage,
     RemoteSearcher,
+    detect_tech_tags,
+    normalise_tech_tags,
+    tech_tag_labels,
 )
-from ..core.storage import StorageDecision, StorageManager
+from ..core.storage import (
+    STORAGE_FALLBACK_MESSAGE,
+    StorageDecision,
+    StorageManager,
+)
 from .widgets.chat_panel import ChatPanel, LoadingSpinner
 from .widgets.gguf_dialog import ask_gguf_variant
 from .widgets.hardware_panel import HardwarePanel
+from .widgets.lab_panel import LabPanel
 from .widgets.library_panel import LibraryPanel
 from .widgets.model_card import ModelCard
 from .widgets.settings_panel import SettingsPanel
+from .widgets.tools_panel import ToolsPanel
 from .workers import (
     RemoteFileWorker,
     RemoteLoadMoreWorker,
@@ -80,7 +93,7 @@ from .workers import (
     ScanWorker,
 )
 
-WINDOW_TITLE = "FMzoz - 本地AI模型助手"
+WINDOW_TITLE = "FMzoz - 本地AI模型部署工具"
 WINDOW_SIZE = (1180, 760)
 MIN_WINDOW_SIZE = (980, 640)
 
@@ -130,7 +143,9 @@ class MainWindow(QMainWindow):
         self._remote_feed: RemoteFeed | None = None
         self._remote_results: list[ModelRecommendation] = []
         self._remote_query = ""
+        self._remote_tech_tags: tuple[str, ...] = ()
         self._remote_searched = False
+        self._remote_smart = False
         self._remote_warning = ""
         self._remote_has_more = False
         self._remote_loading_more = False
@@ -241,6 +256,7 @@ class MainWindow(QMainWindow):
         self.search_edit.setEnabled(False)
         self.search_button.setEnabled(False)
         self.search_mode.setEnabled(False)
+        self._set_tech_tags_enabled(False)
         worker = ScanWorker(self, storage=self._storage_manager)
         worker.hardware_ready.connect(self._on_hardware_ready)
         worker.storage_ready.connect(self._on_storage_ready)
@@ -283,12 +299,16 @@ class MainWindow(QMainWindow):
         self.nav_recommend = QPushButton("硬件与推荐")
         self.nav_library = QPushButton("本地模型库")
         self.nav_chat = QPushButton("对话体验")
+        self.nav_tools = QPushButton("工具集")
         self.nav_settings = QPushButton("设置")
+        self.nav_lab = QPushButton("🧪 实验室")
         for button in (
             self.nav_recommend,
             self.nav_library,
             self.nav_chat,
+            self.nav_tools,
             self.nav_settings,
+            self.nav_lab,
         ):
             button.setObjectName("navButton")
             button.setCheckable(True)
@@ -302,12 +322,16 @@ class MainWindow(QMainWindow):
         self._nav_group.addButton(self.nav_recommend)
         self._nav_group.addButton(self.nav_library)
         self._nav_group.addButton(self.nav_chat)
+        self._nav_group.addButton(self.nav_tools)
         self._nav_group.addButton(self.nav_settings)
+        self._nav_group.addButton(self.nav_lab)
         self.nav_recommend.setChecked(True)
         self.nav_recommend.clicked.connect(lambda: self.show_recommendations())
         self.nav_library.clicked.connect(lambda: self.show_library())
         self.nav_chat.clicked.connect(lambda: self.show_chat())
+        self.nav_tools.clicked.connect(lambda: self.show_tools())
         self.nav_settings.clicked.connect(lambda: self.show_settings())
+        self.nav_lab.clicked.connect(lambda: self.show_lab())
         layout.addLayout(nav)
 
         self._content_stack = QStackedWidget(panel)
@@ -319,20 +343,47 @@ class MainWindow(QMainWindow):
             parent=panel,
             hardware=self._hardware,
             engine=self._chat_engine,
+            config_manager=self._config_manager,
         )
         self.chat_panel.status_message.connect(self._on_chat_status)
+        self.tools_panel = ToolsPanel(
+            self._library_manager,
+            parent=panel,
+            hardware=self._hardware,
+            engine_provider=self.chat_panel.get_engine,
+            config_manager=self._config_manager,
+        )
+        self.tools_panel.status_message.connect(self._on_chat_status)
         self.library_panel.models_changed.connect(
             self.chat_panel.invalidate_models
+        )
+        self.library_panel.models_changed.connect(
+            self.tools_panel.invalidate_models
         )
         self.library_panel.status_message.connect(self._on_chat_status)
         self.settings_panel = SettingsPanel(
             self._config_manager, parent=panel
         )
         self.settings_panel.settings_saved.connect(self._on_settings_saved)
+        self.settings_panel.cloud_models_ready.connect(
+            self.chat_panel.set_cloud_models
+        )
+        self.settings_panel.cloud_models_ready.connect(
+            self.tools_panel.set_cloud_models
+        )
+        self.lab_panel = LabPanel(
+            self._library_manager,
+            parent=panel,
+            config_manager=self._config_manager,
+            hardware=self._hardware,
+        )
+        self.lab_panel.status_message.connect(self._on_chat_status)
         self._content_stack.addWidget(self._recommend_page)
         self._content_stack.addWidget(self.library_panel)
         self._content_stack.addWidget(self.chat_panel)
+        self._content_stack.addWidget(self.tools_panel)
         self._content_stack.addWidget(self.settings_panel)
+        self._content_stack.addWidget(self.lab_panel)
         self._content_stack.setCurrentWidget(self._recommend_page)
         layout.addWidget(self._content_stack, 1)
         return panel
@@ -363,6 +414,14 @@ class MainWindow(QMainWindow):
         self.refresh_button.clicked.connect(self.start_scan)
         header.addWidget(self.refresh_button)
         layout.addLayout(header)
+
+        self.integrated_banner = QLabel(
+            "💡 您的电脑无独立显卡，已为您切换至极速 CPU 运行模式。"
+        )
+        self.integrated_banner.setObjectName("integratedBanner")
+        self.integrated_banner.setWordWrap(True)
+        self.integrated_banner.hide()
+        layout.addWidget(self.integrated_banner)
 
         self.welcome_banner = QFrame(page)
         self.welcome_banner.setObjectName("welcomeBanner")
@@ -422,11 +481,13 @@ class MainWindow(QMainWindow):
         self.search_mode.setObjectName("searchModeCombo")
         self.search_mode.addItem("本地推荐", "local")
         self.search_mode.addItem("全网搜索", "remote")
+        self.search_mode.addItem("全网智能匹配", "smart")
         self.search_mode.setFixedHeight(38)
-        self.search_mode.setFixedWidth(118)
+        self.search_mode.setFixedWidth(138)
         self.search_mode.setCursor(Qt.CursorShape.PointingHandCursor)
         self.search_mode.setToolTip(
-            "本地推荐：内置 30 个模型；全网搜索：实时查询 HuggingFace 与 ModelScope"
+            "本地推荐：内置 30 个模型；全网搜索/智能匹配：实时查询 "
+            "HuggingFace 与 ModelScope，可叠加技术标签"
         )
         self.search_mode.currentIndexChanged.connect(self._on_search_mode_changed)
         search_row.addWidget(self.search_mode)
@@ -434,6 +495,35 @@ class MainWindow(QMainWindow):
         self.remote_spinner = LoadingSpinner(page)
         search_row.addWidget(self.remote_spinner)
         layout.addLayout(search_row)
+
+        self.tech_tag_bar = QWidget(page)
+        self.tech_tag_bar.setObjectName("techTagBar")
+        tag_layout = QHBoxLayout(self.tech_tag_bar)
+        tag_layout.setContentsMargins(2, 0, 2, 0)
+        tag_layout.setSpacing(6)
+
+        tag_caption = QLabel("技术标签")
+        tag_caption.setObjectName("techTagCaption")
+        tag_layout.addWidget(tag_caption, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self._tech_tag_buttons: dict[str, QPushButton] = {}
+        for tag in TECH_TAGS:
+            pill = QPushButton(tag.label)
+            pill.setObjectName("techTagPill")
+            pill.setCheckable(True)
+            pill.setFixedHeight(26)
+            pill.setCursor(Qt.CursorShape.PointingHandCursor)
+            pill.setToolTip(f"增加技术条件：{tag.label}（{tag.keywords[0]}）")
+            pill.toggled.connect(self._on_tech_tag_toggled)
+            self._tech_tag_buttons[tag.key] = pill
+            tag_layout.addWidget(pill)
+
+        tag_hint = QLabel("可多选，选中后会与关键词组合搜索")
+        tag_hint.setObjectName("techTagHint")
+        tag_layout.addWidget(tag_hint, 0, Qt.AlignmentFlag.AlignVCenter)
+        tag_layout.addStretch(1)
+        self.tech_tag_bar.hide()
+        layout.addWidget(self.tech_tag_bar)
 
         self.summary_label = QLabel("正在扫描硬件与存储，请稍候…")
         self.summary_label.setObjectName("summaryLabel")
@@ -496,6 +586,13 @@ class MainWindow(QMainWindow):
         self.status_label.setText("就绪 · 对话体验（本地推理）")
         self.chat_panel.on_shown()
 
+    def show_tools(self) -> None:
+        """切到功能工作台，并刷新模型下拉框。"""
+        self.nav_tools.setChecked(True)
+        self._content_stack.setCurrentWidget(self.tools_panel)
+        self.status_label.setText("就绪 · 工具集（本地模型）")
+        self.tools_panel.on_shown()
+
     @Slot(str)
     def _on_chat_status(self, message: str) -> None:
         """对话页状态同步到底部状态栏；下载进行中时不抢占下载提示。"""
@@ -507,6 +604,13 @@ class MainWindow(QMainWindow):
         self.nav_settings.setChecked(True)
         self._content_stack.setCurrentWidget(self.settings_panel)
         self.status_label.setText("就绪 · 设置")
+
+    def show_lab(self) -> None:
+        """切到实验室；进入后不自动扫描，由用户主动点击。"""
+        self.nav_lab.setChecked(True)
+        self._content_stack.setCurrentWidget(self.lab_panel)
+        self.status_label.setText("就绪 · 实验室（实验性）")
+        self.lab_panel.on_shown()
 
     @Slot(object)
     def _on_settings_saved(self, config) -> None:
@@ -520,12 +624,18 @@ class MainWindow(QMainWindow):
             return
 
         self.status_label.setText("设置已保存")
+        self.chat_panel.reload_cloud_config()
+        self.tools_panel.reload_cloud_config()
         if self._content_stack.currentWidget() is self.library_panel:
             self.library_panel.refresh()
         if self._content_stack.currentWidget() is self.chat_panel:
             self.chat_panel.refresh_models()
         else:
             self.chat_panel.invalidate_models()
+        if self._content_stack.currentWidget() is self.tools_panel:
+            self.tools_panel.refresh_models()
+        else:
+            self.tools_panel.invalidate_models()
         if self._plan is not None and self._active_handle is None:
             self._render_current_results()
 
@@ -591,6 +701,7 @@ class MainWindow(QMainWindow):
     def _set_loading_state(self) -> None:
         self.hardware_panel.set_hardware(None)
         self.hardware_panel.set_storage(None)
+        self.integrated_banner.hide()
 
         self.count_label.setText("扫描中…")
         self.summary_label.setText("正在扫描硬件与存储，请稍候…")
@@ -636,6 +747,12 @@ class MainWindow(QMainWindow):
         self._hardware = hardware
         self.hardware_panel.set_hardware(hardware)
         self.chat_panel.set_hardware(hardware)
+        self.tools_panel.set_hardware(hardware)
+        self.lab_panel.set_hardware(hardware)
+        if getattr(hardware, "is_integrated_or_virtual", False):
+            self.integrated_banner.show()
+        else:
+            self.integrated_banner.hide()
         if self._storage is not None:
             self.hardware_panel.set_storage(self._storage)
 
@@ -670,26 +787,100 @@ class MainWindow(QMainWindow):
     def _is_remote_mode(self) -> bool:
         return (
             hasattr(self, "search_mode")
-            and self.search_mode.currentData() == "remote"
+            and self.search_mode.currentData() in {"remote", "smart"}
         )
+
+    @property
+    def _is_smart_mode(self) -> bool:
+        return (
+            hasattr(self, "search_mode")
+            and self.search_mode.currentData() == "smart"
+        )
+
+    # ---------- 技术标签 ----------
+
+    def selected_tech_tags(self) -> tuple[str, ...]:
+        """当前勾选的技术标签 key，按 UI 顺序返回。"""
+        if not hasattr(self, "_tech_tag_buttons"):
+            return ()
+        return tuple(
+            key
+            for key, button in self._tech_tag_buttons.items()
+            if button.isChecked()
+        )
+
+    def _on_tech_tag_toggled(self, _checked: bool = False) -> None:
+        """只更新提示，不自动发请求；用户点搜索/重新匹配时才生效。"""
+        if not self._is_remote_mode:
+            return
+        labels = tech_tag_labels(self.selected_tech_tags())
+        action = "重新匹配" if self._is_smart_mode else "搜索"
+        if labels:
+            self.status_label.setText(
+                "已选择技术标签：" + "、".join(labels) + f" · 点击{action}生效"
+            )
+        else:
+            self.status_label.setText(
+                "全网智能匹配 · 点击重新匹配生效"
+                if self._is_smart_mode
+                else "全网搜索 · 点击搜索或按回车"
+            )
+
+    def _update_tech_tag_visibility(self) -> None:
+        if not hasattr(self, "tech_tag_bar"):
+            return
+        self.tech_tag_bar.setVisible(self._is_remote_mode)
+
+    def _set_tech_tags_enabled(self, enabled: bool) -> None:
+        if not hasattr(self, "_tech_tag_buttons"):
+            return
+        for button in self._tech_tag_buttons.values():
+            button.setEnabled(enabled)
+
+    def _tech_tags_text(self) -> str:
+        return "、".join(tech_tag_labels(self._remote_tech_tags))
 
     @Slot(int)
     def _on_search_mode_changed(self, _index: int) -> None:
+        self._remote_smart = self._is_smart_mode
         self._remote_warning = ""
         self._load_more_timer.stop()
         self.error_banner.hide()
-        if self._is_remote_mode:
+        self._update_tech_tag_visibility()
+        if self._is_smart_mode:
+            self.search_edit.clear()
+            self.search_edit.setEnabled(False)
+            self.search_edit.setPlaceholderText(
+                "无需输入关键词：将根据您的内存/显存自动匹配 GGUF 模型"
+            )
+            self.search_button.setText("重新匹配")
+            self._set_tech_tags_enabled(True)
+            self._render_current_results()
+            self.status_label.setText("全网智能匹配 · 正在分析硬件…")
+            QTimer.singleShot(0, self._start_smart_search)
+        elif self._is_remote_mode:
+            self.search_edit.setEnabled(True)
+            self.search_button.setText("搜索")
             self.search_edit.setPlaceholderText(
                 "输入关键词后点击「搜索」，或直接按回车…"
             )
+            self._set_tech_tags_enabled(True)
             self._render_current_results()
             self.status_label.setText("全网搜索 · 点击搜索或按回车")
         else:
+            self.search_edit.setEnabled(True)
+            self.search_button.setText("搜索")
             self.search_edit.setPlaceholderText(
                 "搜索模型 / 场景：Qwen、Code、Llama、中文写作、推理…"
             )
+            self._set_tech_tags_enabled(False)
             self._render_current_results()
             self.status_label.setText("就绪 · 本地推荐")
+
+    @Slot()
+    def _start_smart_search(self) -> None:
+        if self._is_smart_mode:
+            self._start_remote_search(force=True)
 
     @Slot()
     def _on_search_return(self) -> None:
@@ -733,7 +924,7 @@ class MainWindow(QMainWindow):
         return RemoteSearcher(hf_endpoint=endpoint, timeout=8.0)
 
     def _start_remote_search(self, *, force: bool = False) -> None:
-        """点击搜索键或回车触发后台线程，查询两个源的首批 20 条。"""
+        """点击搜索键/回车/智能模式触发后台线程。"""
         if not self._is_remote_mode:
             return
         self._load_more_timer.stop()
@@ -752,7 +943,14 @@ class MainWindow(QMainWindow):
             self.status_label.setText("下载进行中，完成后再搜索全网")
             return
 
-        query = self._search_query
+        smart = self._is_smart_mode
+        if smart:
+            if self._hardware is None:
+                self.status_label.setText("正在读取硬件信息，请稍后再智能匹配")
+                return
+            query = smart_query(self._hardware)
+        else:
+            query = self._search_query
         if not query:
             self.status_label.setText("请输入要搜索的模型名称")
             self.search_edit.setFocus()
@@ -764,12 +962,16 @@ class MainWindow(QMainWindow):
         ):
             return
 
+        self._remote_smart = smart
+        tech_tags = self.selected_tech_tags()
+        self._remote_tech_tags = tech_tags
         self._close_remote_feed()
         self._remote_feed = RemoteFeed(
             self._make_remote_searcher(),
             query,
-            initial_size=20,
+            initial_size=30 if smart else 20,
             load_size=5,
+            tech_tags=tech_tags,
         )
         self._remote_query = query
         self._remote_results = []
@@ -784,6 +986,7 @@ class MainWindow(QMainWindow):
         self.search_button.setEnabled(False)
         self.search_mode.setEnabled(False)
         self.refresh_button.setEnabled(False)
+        self._set_tech_tags_enabled(False)
         self._show_remote_loading(query)
 
         worker = RemoteSearchWorker(self, feed=self._remote_feed)
@@ -806,32 +1009,47 @@ class MainWindow(QMainWindow):
         self._center_loading_spinner = spinner
         layout.addWidget(spinner, 0, Qt.AlignmentFlag.AlignHCenter)
 
-        title = QLabel("正在连接全球模型库...")
+        title = QLabel(
+            "正在按硬件配置智能匹配..." if self._remote_smart
+            else "正在连接全球模型库..."
+        )
         title.setObjectName("remoteLoadingTitle")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setWordWrap(True)
         layout.addWidget(title)
 
-        hint = QLabel("HuggingFace · ModelScope · 实时检索")
+        hint = QLabel(
+            "根据内存/显存自动选择小模型 · HuggingFace · ModelScope"
+            if self._remote_smart
+            else "HuggingFace · ModelScope · 实时检索"
+        )
         hint.setObjectName("remoteLoadingHint")
         hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(hint)
         layout.addStretch(1)
 
+        tag_text = self._tech_tags_text()
         self._cards_layout.addWidget(panel)
         self._cards_layout.addStretch(1)
         spinner.start()
-        self.count_label.setText("正在连接…")
+        self.count_label.setText("智能匹配中…" if self._remote_smart else "正在连接…")
+        tag_suffix = f" · 技术标签「{tag_text}」" if tag_text else ""
         self.summary_label.setText(
-            f"正在连接全球模型库 · 关键词「{query}」"
+            f"正在按硬件配置匹配 GGUF 模型（关键词「{query}」{tag_suffix}）"
+            if self._remote_smart
+            else f"正在连接全球模型库 · 关键词「{query}」{tag_suffix}"
         )
-        self.status_label.setText("正在连接全球模型库...")
+        self.status_label.setText(
+            "正在按硬件配置智能匹配..." if self._remote_smart
+            else "正在连接全球模型库..."
+        )
 
     def _render_remote_prompt(self) -> None:
         self._clear_cards()
         label = QLabel(
             "输入模型名或作者后按回车，搜索全网新模型\n"
-            "例如：Qwen3、DeepSeek、Llama、Gemma、Mistral"
+            "例如：Qwen3、DeepSeek、Llama、Gemma、Mistral\n"
+            "也可以先点选上方的技术标签（蒸馏 / 量化 / LoRA 等）再搜索"
         )
         label.setObjectName("remotePrompt")
         label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -845,6 +1063,11 @@ class MainWindow(QMainWindow):
 
     def _render_remote_empty(self, query: str, message: str | None = None) -> None:
         self._clear_cards()
+        if self._remote_smart and message is None:
+            message = (
+                "没有找到适合当前硬件的 GGUF 模型\n"
+                "可以稍后重试，或在“全网搜索”里手动搜索"
+            )
         label = QLabel(
             message
             or f"没有找到与「{query}」匹配的 GGUF 模型\n试试更短的关键词，或换一个模型名"
@@ -854,9 +1077,15 @@ class MainWindow(QMainWindow):
         label.setWordWrap(True)
         self._cards_layout.addWidget(label)
         self._cards_layout.addStretch(1)
-        self.count_label.setText("0 个全网结果")
+        self.count_label.setText(
+            "0 个智能匹配结果" if self._remote_smart else "0 个全网结果"
+        )
         self.summary_label.setText(message or f"全网没有找到与「{query}」匹配的模型")
-        self.status_label.setText("就绪 · 全网没有匹配结果")
+        self.status_label.setText(
+            "就绪 · 没有智能匹配结果"
+            if self._remote_smart
+            else "就绪 · 全网没有匹配结果"
+        )
 
     @Slot(str, object)
     def _on_remote_results(self, query: str, items: object) -> None:
@@ -892,7 +1121,10 @@ class MainWindow(QMainWindow):
         self._render_items(self._remote_results)
         self._add_remote_footer()
         self._ignore_scroll_until = time.monotonic() + 0.6
-        self.count_label.setText(f"已加载 {len(self._remote_results)} 个全网结果")
+        count_text = "智能匹配结果" if self._remote_smart else "全网结果"
+        self.count_label.setText(
+            f"已加载 {len(self._remote_results)} 个{count_text}"
+        )
         detail = " · ".join(
             part
             for part in (
@@ -901,16 +1133,34 @@ class MainWindow(QMainWindow):
             )
             if part
         )
-        summary = (
-            f"搜索「{query}」 · {detail} · 按下载量排序 · "
-            "点击下载会自动解析仓库中的 GGUF 文件"
-        )
+        tag_text = self._tech_tags_text()
+        tag_suffix = f" · 技术标签「{tag_text}」" if tag_text else ""
+        if self._remote_smart:
+            hardware_text = "当前硬件"
+            if self._hardware is not None:
+                hardware_text = (
+                    f"显存 {self._hardware.vram_total_gb:.1f} GB / "
+                    f"内存 {self._hardware.ram_total_gb:.1f} GB"
+                )
+            summary = (
+                f"智能匹配「{query}」 · {hardware_text} · {detail} · "
+                f"推荐项按硬件筛选{tag_suffix} · 点击下载前会再次检查资源"
+            )
+        else:
+            summary = (
+                f"搜索「{query}」 · {detail} · 按下载量排序{tag_suffix} · "
+                "点击下载会自动解析仓库中的 GGUF 文件"
+            )
         if self._remote_has_more:
             summary += " · 滚动到底部继续加载"
         if self._remote_warning:
             summary += f"（{self._remote_warning}）"
         self.summary_label.setText(summary)
-        self.status_label.setText(f"就绪 · 已加载 {len(self._remote_results)} 个模型")
+        self.status_label.setText(
+            f"就绪 · 智能匹配 {len(self._remote_results)} 个模型"
+            if self._remote_smart
+            else f"就绪 · 已加载 {len(self._remote_results)} 个模型"
+        )
 
     @Slot(str)
     def _on_remote_partial(self, message: str) -> None:
@@ -1051,6 +1301,7 @@ class MainWindow(QMainWindow):
         self.search_button.setEnabled(False)
         self.search_mode.setEnabled(False)
         self.refresh_button.setEnabled(False)
+        self._set_tech_tags_enabled(False)
         self._set_load_footer_loading()
         self.status_label.setText("正在加载更多模型...")
 
@@ -1076,12 +1327,24 @@ class MainWindow(QMainWindow):
         self._remote_load_failed = False
         self._ignore_scroll_until = time.monotonic() + 0.6
         self._hide_load_footer()
-        self.count_label.setText(f"已加载 {len(self._remote_results)} 个全网结果")
-        self.summary_label.setText(
-            f"搜索「{self._remote_query}」 · 已加载 "
-            f"{len(self._remote_results)} 个 · 按下载量排序"
-            + (" · 滚动到底部继续加载" if page.has_more else " · 已经到底了")
+        count_text = "智能匹配结果" if self._remote_smart else "全网结果"
+        self.count_label.setText(
+            f"已加载 {len(self._remote_results)} 个{count_text}"
         )
+        tag_text = self._tech_tags_text()
+        tag_suffix = f" · 技术标签「{tag_text}」" if tag_text else ""
+        if self._remote_smart:
+            self.summary_label.setText(
+                f"智能匹配「{self._remote_query}」{tag_suffix} · 已加载 "
+                f"{len(self._remote_results)} 个 · 按下载量排序"
+                + (" · 滚动到底部继续加载" if page.has_more else " · 已经到底了")
+            )
+        else:
+            self.summary_label.setText(
+                f"搜索「{self._remote_query}」{tag_suffix} · 已加载 "
+                f"{len(self._remote_results)} 个 · 按下载量排序"
+                + (" · 滚动到底部继续加载" if page.has_more else " · 已经到底了")
+            )
         if page.errors:
             self.status_label.setText(
                 f"已加载 {len(self._remote_results)} 个（部分来源暂不可用）"
@@ -1143,10 +1406,12 @@ class MainWindow(QMainWindow):
             return
         if self._remote_file_worker is not None and self._remote_file_worker.isRunning():
             return
-        self.search_edit.setEnabled(True)
+        self.search_edit.setEnabled(not self._is_smart_mode)
         self.search_button.setEnabled(True)
+        self.search_button.setText("重新匹配" if self._is_smart_mode else "搜索")
         self.search_mode.setEnabled(True)
         self.refresh_button.setEnabled(True)
+        self._set_tech_tags_enabled(self._is_remote_mode)
 
     def _remote_to_recommendation(self, item: dict[str, object]) -> ModelRecommendation:
         repo_id = str(item.get("repo_id") or "")
@@ -1156,6 +1421,11 @@ class MainWindow(QMainWindow):
             or ("ModelScope" if source == "modelscope" else "HuggingFace")
         )
         tags = tuple(str(tag) for tag in (item.get("tags") or []) if str(tag).strip())
+        raw_tech_tags = item.get("tech_tags")
+        if raw_tech_tags is None:
+            tech_tags = detect_tech_tags(repo_id, tags)
+        else:
+            tech_tags = normalise_tech_tags(raw_tech_tags)
         use_cases: list[str] = []
         for tag in tags:
             lowered = tag.lower()
@@ -1168,26 +1438,45 @@ class MainWindow(QMainWindow):
                 use_cases.append(cleaned)
             if len(use_cases) >= 5:
                 break
+        risk = assess_remote_risk(
+            repo_id,
+            self._hardware,
+            tags=tags,
+        )
+        if self._remote_smart:
+            role = ROLE_RECOMMENDED if risk.recommended else ROLE_MATCH
+            if risk.params_b > 0:
+                notes = (
+                    f"智能匹配：{risk.quant} · 预计需要 "
+                    f"{risk.ram_need_gb:.1f} GB 内存 / "
+                    f"{risk.vram_need_gb:.1f} GB 显存；下载前会再次检查资源"
+                )
+            else:
+                notes = "智能匹配：远程仓库，下载时自动解析 GGUF 文件"
+        else:
+            role = ROLE_REMOTE
+            notes = f"来自 {source_label} 的远程仓库；下载时自动解析 GGUF 文件"
         return ModelRecommendation(
             model_name=repo_id.rsplit("/", 1)[-1] or repo_id,
             repo_id=repo_id,
-            quant="GGUF",
-            size_gb=0.0,
-            est_vram_gb=0.0,
-            est_ram_gb=0.0,
+            quant=risk.quant,
+            size_gb=risk.size_gb,
+            est_vram_gb=risk.vram_need_gb,
+            est_ram_gb=risk.ram_need_gb,
             use_cases=tuple(use_cases) or ("GGUF 量化模型",),
-            notes=f"来自 {source_label} 的远程仓库；下载时自动解析 GGUF 文件",
+            notes=notes,
             fit=FIT_REMOTE,
-            role=ROLE_REMOTE,
+            role=role,
             est_tok_s=(0, 0),
             model_license="以仓库页面为准",
-            params_b=0.0,
+            params_b=risk.params_b,
             modelscope_repo_id=repo_id if source == "modelscope" else "",
             source=source,
             source_label=source_label,
             downloads=int(item.get("downloads") or 0),
             last_modified=str(item.get("last_modified") or ""),
             tags=tags,
+            tech_tags=tech_tags,
         )
 
     def _render_current_results(self) -> None:
@@ -1196,11 +1485,16 @@ class MainWindow(QMainWindow):
                 if self._remote_results:
                     self._render_items(self._remote_results)
                     self._add_remote_footer()
+                    count_text = (
+                        "智能匹配结果" if self._remote_smart else "全网结果"
+                    )
                     self.count_label.setText(
-                        f"已加载 {len(self._remote_results)} 个全网结果"
+                        f"已加载 {len(self._remote_results)} 个{count_text}"
                     )
                     self.status_label.setText(
-                        f"就绪 · 已加载 {len(self._remote_results)} 个模型"
+                        f"就绪 · 智能匹配 {len(self._remote_results)} 个模型"
+                        if self._remote_smart
+                        else f"就绪 · 已加载 {len(self._remote_results)} 个模型"
                     )
                 else:
                     self._render_remote_empty(self._remote_query)
@@ -1263,12 +1557,16 @@ class MainWindow(QMainWindow):
         self.refresh_button.setEnabled(True)
         self.refresh_button.setText("刷新")
         if self._active_handle is None:
-            self.search_edit.setEnabled(True)
+            self.search_edit.setEnabled(not self._is_smart_mode)
             self.search_button.setEnabled(True)
+            self.search_button.setText("重新匹配" if self._is_smart_mode else "搜索")
             self.search_mode.setEnabled(True)
+            self._set_tech_tags_enabled(self._is_remote_mode)
         if self._worker is not None:
             self._worker.deleteLater()
             self._worker = None
+        if self._is_smart_mode and not self._remote_searched:
+            QTimer.singleShot(0, self._start_smart_search)
 
     # ---------- 渲染 ----------
 
@@ -1313,10 +1611,7 @@ class MainWindow(QMainWindow):
         if self._error_message:
             messages.append(f"⚠️ {self._error_message}，已按 CPU 运行兜底")
         if self._storage is not None and self._storage.needs_warning:
-            messages.append(
-                "⚠️ 警告：C 盘空间不足或未找到合适的非系统盘，"
-                "模型将存放在 AppData，极度消耗 C 盘空间。"
-            )
+            messages.append(f"⚠️ {STORAGE_FALLBACK_MESSAGE}")
         if messages:
             self.warning_banner.setText("\n".join(messages))
             self.warning_banner.show()
@@ -1422,8 +1717,8 @@ class MainWindow(QMainWindow):
             )
         else:
             text = (
-                f"未找到空间充足的非系统盘，将保存到：\n{default_dir}\n\n"
-                "（会占用 C 盘空间）是否继续？"
+                f"{STORAGE_FALLBACK_MESSAGE}\n\n"
+                f"保存位置：\n{default_dir}\n\n是否继续？"
             )
         dialog.setText(text)
         agree = dialog.addButton("同意", QMessageBox.ButtonRole.AcceptRole)
@@ -1456,6 +1751,12 @@ class MainWindow(QMainWindow):
             "下载、使用和分发该模型需遵守其许可证条款。\n"
             "请确认你已阅读并同意该许可协议。"
         )
+        if recommendation.est_ram_gb > 0:
+            dialog.setInformativeText(
+                f"⚠️ 当您的可用内存低于 "
+                f"{recommendation.est_ram_gb + 2.0:.1f} GB 时，"
+                "模型可能无法加载或极度卡顿。"
+            )
         agree = dialog.addButton("我已阅读并同意", QMessageBox.ButtonRole.AcceptRole)
         dialog.addButton("取消", QMessageBox.ButtonRole.RejectRole)
         dialog.setDefaultButton(agree)
@@ -1469,7 +1770,7 @@ class MainWindow(QMainWindow):
         self._request_download(recommendation)
 
     def _begin_remote_download(self, recommendation: ModelRecommendation) -> None:
-        """远程卡片：先读文件树，确认具体 GGUF 后再走普通下载流程。"""
+        """远程卡片：先做硬件红线检查，再读文件树确认具体 GGUF。"""
         if self._active_handle is not None and not self._active_handle.done:
             self.status_label.setText("已有下载任务进行中，请先等待或取消")
             return
@@ -1478,6 +1779,18 @@ class MainWindow(QMainWindow):
             return
         if self._storage is None:
             self.status_label.setText("正在扫描硬件与存储，请稍候再下载")
+            return
+
+        risk = assess_remote_risk(
+            recommendation.repo_id,
+            self._hardware,
+            tags=recommendation.tags,
+            quant=recommendation.quant,
+        )
+        if risk.needs_warning and not self._ask_remote_download_risk(
+            recommendation, risk
+        ):
+            self.status_label.setText("已取消下载")
             return
 
         self.error_banner.hide()
@@ -1502,6 +1815,31 @@ class MainWindow(QMainWindow):
         worker.failed.connect(self._on_remote_files_failed)
         self._remote_file_worker = worker
         worker.start()
+
+    def _ask_remote_download_risk(
+        self,
+        recommendation: ModelRecommendation,
+        risk: RemoteRisk,
+    ) -> bool:
+        """下载前红线确认：默认按钮是取消，避免误点。"""
+        if not isinstance(risk, RemoteRisk):
+            return True
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("下载前配置警告")
+        dialog.setIcon(QMessageBox.Icon.Warning)
+        dialog.setText(risk.warning_text)
+        dialog.setInformativeText(
+            f"模型：{recommendation.model_name}\n\n{risk.buffer_warning}"
+        )
+        continue_button = dialog.addButton(
+            "继续下载", QMessageBox.ButtonRole.AcceptRole
+        )
+        cancel_button = dialog.addButton(
+            "取消", QMessageBox.ButtonRole.RejectRole
+        )
+        dialog.setDefaultButton(cancel_button)
+        dialog.exec()
+        return dialog.clickedButton() is continue_button
 
     @Slot(object, object)
     def _on_remote_files_ready(
@@ -1782,9 +2120,13 @@ class MainWindow(QMainWindow):
         elif self._content_stack.currentWidget() is self.chat_panel:
             self.status_label.setText("下载完成，正在刷新模型列表…")
             self.chat_panel.refresh_models()
+        elif self._content_stack.currentWidget() is self.tools_panel:
+            self.status_label.setText("下载完成，正在刷新工具集模型…")
+            self.tools_panel.refresh_models()
         else:
             self.status_label.setText("下载完成")
             self.chat_panel.invalidate_models()
+            self.tools_panel.invalidate_models()
         self._reset_active()
         self._apply_pending_downloader()
 
@@ -1884,6 +2226,10 @@ class MainWindow(QMainWindow):
         if self._active_handle is not None and not self._active_handle.done:
             self._active_handle.cancel()
 
+        if not self.tools_panel.shutdown():
+            event.ignore()
+            self.status_label.setText("文档翻译/模型加载进行中，请稍候再关闭…")
+            return
         if not self.chat_panel.shutdown():
             event.ignore()
             self.status_label.setText("模型正在加载/生成，请稍候再关闭…")
@@ -1891,6 +2237,14 @@ class MainWindow(QMainWindow):
         if not self.library_panel.shutdown(10000):
             event.ignore()
             self.status_label.setText("正在扫描模型库，请稍候再关闭…")
+            return
+        if not self.lab_panel.shutdown():
+            event.ignore()
+            self.status_label.setText("模拟量化正在中止，请稍候再关闭…")
+            return
+        if not self.settings_panel.shutdown():
+            event.ignore()
+            self.status_label.setText("正在拉取云端模型列表，请稍候再关闭…")
             return
 
         worker = self._worker

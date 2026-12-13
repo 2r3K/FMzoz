@@ -27,6 +27,7 @@ tqdm 子类，在每次 ``update()`` 时把字节数转成 :class:`DownloadProgr
 from __future__ import annotations
 
 import io
+import logging
 import os
 import re
 import threading
@@ -55,6 +56,8 @@ from .config import (
     normalize_source,
 )
 from .storage import StorageManager
+
+LOGGER = logging.getLogger(__name__)
 
 __all__ = [
     "BaseDownloader",
@@ -729,9 +732,10 @@ class ModelScopeDownloader(BaseDownloader):
             raise DownloadCancelled(f"下载已取消: {repo_id} ({quant_type})")
 
         model_id = (modelscope_repo_id or repo_id).strip()
-        print(
-            f"尝试使用 ModelScope 下载 {model_id} ({quant_type})",
-            flush=True,
+        LOGGER.info(
+            "尝试使用 ModelScope 下载 %s (%s)",
+            model_id,
+            quant_type,
         )
         target = (
             Path(save_dir).expanduser()

@@ -120,6 +120,11 @@ class LoadFitDialog(QDialog):
         warning.setWordWrap(True)
         layout.addWidget(warning)
 
+        buffer_warning = QLabel(report.buffer_warning)
+        buffer_warning.setObjectName("fitDialogBufferWarning")
+        buffer_warning.setWordWrap(True)
+        layout.addWidget(buffer_warning)
+
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
         buttons.addStretch(1)

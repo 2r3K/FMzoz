@@ -273,6 +273,41 @@ def test_engine_streaming_chat_and_stop(
         engine.unload()
 
 
+def test_engine_injects_persona_system_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = engine_module._import_llama
+    try:
+        engine, fake = _fake_engine(tmp_path)
+        list(
+            engine.generate(
+                "你好",
+                messages=[
+                    {"role": "system", "content": "基础系统提示"},
+                    {"role": "user", "content": "你好"},
+                ],
+                system_prompt="你是一个全科医生。",
+            )
+        )
+        messages = fake.chat_calls[0]["messages"]
+        assert messages[0]["role"] == "system"
+        assert messages[0]["content"].startswith("[系统指令]\n")
+        assert "你是一个全科医生。" in messages[0]["content"]
+        assert messages[0]["content"].endswith("[/系统指令]\n\n基础系统提示")
+
+        engine.generate(
+            "原始问题",
+            stream=False,
+            system_prompt="你是一个消防员。",
+        )
+        prompt = fake.completion_calls[-1]["prompt"]
+        assert prompt.startswith("[系统指令]\n你是一个消防员。\n[/系统指令]")
+        assert "原始问题" in prompt
+    finally:
+        engine_module._import_llama = original  # type: ignore[assignment]
+        engine.unload()
+
+
 def test_engine_non_stream_and_unload(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

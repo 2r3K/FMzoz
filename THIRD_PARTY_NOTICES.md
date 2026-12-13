@@ -1,7 +1,7 @@
 # 第三方组件与许可证声明（Third-Party Notices）
 
 - 审计日期：2026-12-07（R-1 处置完成）
-- 审计环境：Windows 11 / Python 3.12.10 / `D:\AI_Base\FMzoz\.venv`
+- 审计环境：Windows 11 / Python 3.12.10 / 项目 `.venv`
 - 适用产品：FMzoz（闭源商业销售）
 - 本文件是许可证审查的唯一事实来源：**新增依赖必须先登记于此，才能合入代码**。
 
@@ -51,6 +51,7 @@
 | diskcache | 5.6.3 | Apache-2.0 | llama_cpp 的 prompt cache | 可用 |
 | jinja2 | 3.1.6 | BSD-3-Clause | 模型 chat template 渲染 | 可用 |
 | MarkupSafe | 3.0.4 | BSD-3-Clause | jinja2 依赖 | 可用 |
+| pypdf | 7.3.1 | BSD-3-Clause | 本地知识库 PDF 文本提取（纯 Python） | 可用 |
 
 ### 已移除组件（禁止再安装 / 禁止打包）
 

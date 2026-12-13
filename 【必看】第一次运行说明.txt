@@ -1,14 +1,14 @@
-﻿【必看】第一次运行说明
-FMzoz 本地AI模型助手 · V1.0.1
+【必看】第一次运行说明
+FMzoz - 本地AI模型部署工具 · V1.5.0
 
 一、怎么解压
-1. 把 FMzoz_v1.0.1_win64_green.zip 完整解压到一个文件夹，例如 D:\FMzoz。
+1. 把 FMzoz_v1.5.0_win64_green.zip 完整解压到一个文件夹，例如 D:\FMzoz。
 2. 不要直接在压缩包里双击 FMzoz.exe，否则 _internal 运行库不完整。
-3. 解压后双击根目录的 FMzoz.exe 即可，绿色版不需要安装 Python。
+3. 解压后双击根目录的【点击这里启动】FMzoz_Setup.exe；它会自动在桌面创建图标并启动软件。绿色版不需要安装 Python。
 
 二、第一次启动
-1. 首次启动可能需要 1–3 秒。
-2. 软件会在桌面静默创建“FMzoz - 本地AI助手”快捷方式，之后可从桌面启动。
+1. 双击【点击这里启动】FMzoz_Setup.exe 后，首次启动可能需要 1–3 秒。
+2. 启动器会在桌面静默创建“FMzoz - 本地AI模型部署工具”快捷方式，之后可从桌面启动。
 3. 如果桌面没有快捷方式，通常是公司电脑禁止写桌面；直接双击 FMzoz.exe 即可，不影响使用。
 
 三、Windows 拦截怎么办
@@ -37,7 +37,7 @@ FMzoz 本地AI模型助手 · V1.0.1
 
 七、配置、日志与重置
 1. 配置和日志在 %LOCALAPPDATA%\fmzoz，例如：
-   C:\Users\你的用户名\AppData\Local\fmzoz
+   %LOCALAPPDATA%\fmzoz
 2. 日志文件：%LOCALAPPDATA%\fmzoz\logs\fmzoz.log
 3. 删除整个 %LOCALAPPDATA%\fmzoz 可重置设置和日志，但不会删除模型文件。
 4. 如果出现“发生了一点小意外”弹窗，点《按钮》打开日志，把最后 50 行发给开发者。

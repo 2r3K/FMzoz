@@ -40,7 +40,15 @@ __all__ = [
     "SOURCE_HF",
     "SOURCE_LABELS",
     "SOURCE_MODELSCOPE",
+    "TECH_TAGS",
+    "TECH_TAG_BY_KEY",
+    "TECH_TAG_LABELS",
+    "TechTag",
+    "build_search_text",
+    "detect_tech_tags",
     "group_gguf_variants",
+    "normalise_tech_tags",
+    "tech_tag_labels",
 ]
 
 HF_ENDPOINT = "https://huggingface.co"
@@ -56,6 +64,179 @@ SOURCE_LABELS = {
 
 NETWORK_ERROR_MESSAGE = "网络请求失败，请稍后再试"
 MAX_REMOTE_RESULTS = 20
+
+
+@dataclass(frozen=True)
+class TechTag:
+    """一个面向普通用户的技术标签。
+
+    ``label`` 是 UI 上展示的中文；``keywords`` 用于识别仓库名/API tags；
+    ``query_terms`` 会拼进搜索参数，采用英文社区最常用的写法。
+    """
+
+    key: str
+    label: str
+    keywords: tuple[str, ...]
+    query_terms: tuple[str, ...]
+
+
+# 顺序即 UI 胶囊/卡片标签的展示顺序。
+TECH_TAGS: tuple[TechTag, ...] = (
+    TechTag("distill", "蒸馏", ("distill", "distillation"), ("distill",)),
+    TechTag("quantized", "量化", ("gguf", "quantized", "quantization"), ("GGUF",)),
+    TechTag("pruned", "剪枝", ("pruned", "pruning", "sparse"), ("pruned",)),
+    TechTag(
+        "full_finetune",
+        "全量微调",
+        ("full-finetune", "full_finetune", "full finetune", "finetune", "fine-tune"),
+        ("finetune",),
+    ),
+    TechTag("lora", "LoRA微调", ("lora", "qlora"), ("lora",)),
+    TechTag("instruct", "指令微调", ("instruct", "chat"), ("instruct",)),
+)
+TECH_TAG_BY_KEY = {tag.key: tag for tag in TECH_TAGS}
+TECH_TAG_LABELS = {tag.key: tag.label for tag in TECH_TAGS}
+_TECH_TAG_BY_LABEL = {tag.label.lower(): tag.key for tag in TECH_TAGS}
+_TECH_TAG_BY_KEY_LOWER = {tag.key.lower(): tag.key for tag in TECH_TAGS}
+
+
+def normalise_tech_tags(tags: Iterable[object] | None) -> tuple[str, ...]:
+    """把中文标签、英文 key 或 :class:`TechTag` 统一成去重后的 key 元组。"""
+    result: list[str] = []
+    for item in tags or ():
+        key = getattr(item, "key", item)
+        text = str(key or "").strip()
+        if not text:
+            continue
+        normalised = _TECH_TAG_BY_KEY_LOWER.get(text.lower())
+        if normalised is None:
+            normalised = _TECH_TAG_BY_LABEL.get(text.lower())
+        if normalised and normalised not in result:
+            result.append(normalised)
+    return tuple(result)
+
+
+def tech_tag_labels(tags: Iterable[object] | None) -> tuple[str, ...]:
+    """把标签 key 转成中文展示名（按 TECH_TAGS 顺序）。"""
+    labels: list[str] = []
+    for key in normalise_tech_tags(tags):
+        label = TECH_TAG_LABELS[key]
+        if label not in labels:
+            labels.append(label)
+    return tuple(labels)
+
+
+def _query_terms(tags: Iterable[object] | None) -> tuple[str, ...]:
+    terms: list[str] = []
+    seen: set[str] = set()
+    for key in normalise_tech_tags(tags):
+        for term in TECH_TAG_BY_KEY[key].query_terms:
+            lowered = term.lower()
+            if lowered not in seen:
+                seen.add(lowered)
+                terms.append(term)
+    return tuple(terms)
+
+
+def build_search_text(
+    query: str,
+    tech_tags: Iterable[object] | None = None,
+    *,
+    source: str = SOURCE_HF,
+) -> str:
+    """把用户关键词与技术标签拼成 API 的 ``search`` 参数。
+
+    HF 的全文搜索对 ``distill``、``lora`` 这类词支持较好；ModelScope 则在
+    关键词后追加 GGUF 再本地筛选。这里始终保留用户输入，避免只搜英文标签
+    导致结果过少。
+    """
+    text = (query or "").strip()
+    if not text:
+        return ""
+    parts = [text]
+    lowered = text.lower()
+    for term in _query_terms(tech_tags):
+        if term.lower() not in lowered:
+            parts.append(term)
+            lowered += f" {term.lower()}"
+    if source == SOURCE_MODELSCOPE and "gguf" not in lowered:
+        parts.append("GGUF")
+    return " ".join(parts)
+
+
+_TECH_PATTERNS = {
+    "distill": re.compile(r"(?i)(?:^|[^a-z0-9])distill(?:ed|ation|ing)?(?:[^a-z0-9]|$)"),
+    "pruned": re.compile(r"(?i)(?:^|[^a-z0-9])(?:pruned|pruning|sparse)(?:[^a-z0-9]|$)"),
+    "full_finetune": re.compile(
+        r"(?i)(?:^|[^a-z0-9])(?:full[-_ ]?finetun(?:e|ed|ing)|finetun(?:e|ed|ing))(?:[^a-z0-9]|$)"
+    ),
+    "lora": re.compile(r"(?i)(?:^|[^a-z0-9])(?:q?lora)(?:[^a-z0-9]|$)"),
+    "instruct": re.compile(r"(?i)(?:^|[^a-z0-9])(?:instruct|chat)(?:[^a-z0-9]|$)"),
+}
+_QUANT_TAG_MARKERS = {
+    "gguf",
+    "library:gguf",
+    "custom_tag:gguf",
+    "quantized",
+    "quantization",
+    "awq",
+    "gptq",
+    "int4",
+    "int8",
+    "4bit",
+    "8bit",
+}
+_QUANT_NAME_RE = re.compile(
+    r"(?i)(?:gguf|quantized|quantization|awq|gptq|int[48]|[48]bit|q[2-8](?:_|k|b|$))"
+)
+
+
+def detect_tech_tags(
+    repo_id: str,
+    tags: Iterable[object] | None = None,
+) -> tuple[str, ...]:
+    """从仓库名 + API tags 中识别技术标签，按 UI 顺序返回 key。"""
+    name = str(repo_id or "")
+    tag_text = " ".join(str(tag) for tag in (tags or ()) if str(tag).strip())
+    haystack = f"{name} {tag_text}"
+    lowered_tags = {str(tag).strip().lower() for tag in (tags or ())}
+
+    result: list[str] = []
+    if _TECH_PATTERNS["distill"].search(haystack):
+        result.append("distill")
+
+    # 所有 GGUF 结果本质上都是量化模型；仓库名/tag 带 GGUF 时也显示“量化”。
+    if (
+        lowered_tags & _QUANT_TAG_MARKERS
+        or _QUANT_NAME_RE.search(name)
+        or "gguf" in name.lower()
+    ):
+        result.append("quantized")
+
+    if _TECH_PATTERNS["pruned"].search(haystack):
+        result.append("pruned")
+
+    has_lora = bool(_TECH_PATTERNS["lora"].search(haystack))
+    has_explicit_full = any(
+        token in lowered_tags
+        for token in {"full-finetune", "full_finetune", "full finetune"}
+    ) or bool(
+        re.search(
+            r"(?i)(?:^|[^a-z0-9])full[-_ ]?finetun(?:e|ed|ing)(?:[^a-z0-9]|$)",
+            haystack,
+        )
+    )
+    has_generic_finetune = bool(_TECH_PATTERNS["full_finetune"].search(haystack))
+    if has_explicit_full or (has_generic_finetune and not has_lora):
+        result.append("full_finetune")
+
+    if has_lora:
+        result.append("lora")
+
+    if _TECH_PATTERNS["instruct"].search(haystack):
+        result.append("instruct")
+
+    return tuple(result)
 
 
 class RemoteSearchError(RuntimeError):
@@ -285,9 +466,18 @@ class RemoteSearcher:
 
     # ---------- 搜索 ----------
 
-    def search_hf(self, query: str) -> list[dict[str, object]]:
+    def search_hf(
+        self,
+        query: str,
+        *,
+        tech_tags: Iterable[object] | None = None,
+    ) -> list[dict[str, object]]:
         """兼容入口：Hugging Face 首批结果（默认 20 条）。"""
-        return list(self.search_hf_page(query, limit=self.limit).items)
+        return list(
+            self.search_hf_page(
+                query, limit=self.limit, tech_tags=tech_tags
+            ).items
+        )
 
     def search_hf_page(
         self,
@@ -295,14 +485,19 @@ class RemoteSearcher:
         *,
         limit: int | None = None,
         cursor: str | None = None,
+        tech_tags: Iterable[object] | None = None,
     ) -> RemotePage:
-        """Hugging Face 分页：limit + Link 头里的 cursor。"""
+        """Hugging Face 分页：limit + Link 头里的 cursor。
+
+        ``tech_tags`` 会转换成英文技术关键词并拼进 ``search``，与用户输入的
+        模型名组合查询；``filter=gguf`` 继续保证只返回可下载的 GGUF 仓库。
+        """
         text = (query or "").strip()
         if not text:
             return RemotePage()
         page_limit = max(1, min(int(limit or self.limit), 50))
         params: dict[str, object] = {
-            "search": text,
+            "search": build_search_text(text, tech_tags, source=SOURCE_HF),
             "filter": "gguf",
             "sort": "downloads",
             "direction": -1,
@@ -345,10 +540,17 @@ class RemoteSearcher:
             next_cursor=next_cursor,
         )
 
-    def search_modelscope(self, query: str) -> list[dict[str, object]]:
+    def search_modelscope(
+        self,
+        query: str,
+        *,
+        tech_tags: Iterable[object] | None = None,
+    ) -> list[dict[str, object]]:
         """兼容入口：ModelScope 首批结果（默认 20 条）。"""
         return list(
-            self.search_modelscope_page(query, limit=self.limit).items
+            self.search_modelscope_page(
+                query, limit=self.limit, tech_tags=tech_tags
+            ).items
         )[: self.limit]
 
     def search_modelscope_page(
@@ -357,19 +559,22 @@ class RemoteSearcher:
         *,
         limit: int | None = None,
         page: int = 1,
+        tech_tags: Iterable[object] | None = None,
     ) -> RemotePage:
         """ModelScope 分页：page_number / page_size。
 
         魔搭 OpenAPI 不支持服务端 ``gguf`` 过滤，因此查询词后追加 ``GGUF``，
         再在本地按标签/仓库名筛选；一页最多取 50 个候选，可能返回多个 GGUF
         （由 :class:`RemoteFeed` 缓冲后按 20/5 节流展示）。
+
+        选择技术标签时，英文关键词同样会拼进 ``search`` 与用户关键词组合查询。
         """
         text = (query or "").strip()
         if not text:
             return RemotePage()
         page_number = max(1, int(page))
-        search_text = (
-            text if "gguf" in text.lower() else f"{text} GGUF"
+        search_text = build_search_text(
+            text, tech_tags, source=SOURCE_MODELSCOPE
         )
         payload = self._get_json(
             f"{self.modelscope_endpoint}/openapi/v1/models",
@@ -421,15 +626,27 @@ class RemoteSearcher:
             next_page=page_number + 1 if has_more else None,
         )
 
-    def search_all(self, query: str) -> tuple[list[dict[str, object]], list[str]]:
+    def search_all(
+        self,
+        query: str,
+        *,
+        tech_tags: Iterable[object] | None = None,
+    ) -> tuple[list[dict[str, object]], list[str]]:
         """兼容入口：首批合并结果，最多 ``self.limit`` 条。"""
         results: list[dict[str, object]] = []
         errors: list[str] = []
         for source, func in (
-            (SOURCE_HF, lambda: self.search_hf_page(query, limit=self.limit)),
+            (
+                SOURCE_HF,
+                lambda: self.search_hf_page(
+                    query, limit=self.limit, tech_tags=tech_tags
+                ),
+            ),
             (
                 SOURCE_MODELSCOPE,
-                lambda: self.search_modelscope_page(query, limit=self.limit),
+                lambda: self.search_modelscope_page(
+                    query, limit=self.limit, tech_tags=tech_tags
+                ),
             ),
         ):
             try:
@@ -501,14 +718,16 @@ class RemoteSearcher:
         tags: object,
         pipeline_tag: object = None,
     ) -> dict[str, object]:
+        tag_list = list(_as_tags(tags))
         return {
             "repo_id": repo_id,
             "downloads": _as_int(downloads),
             "last_modified": str(last_modified or ""),
-            "tags": list(_as_tags(tags)),
+            "tags": tag_list,
             "source": source,
             "source_label": SOURCE_LABELS.get(source, source),
             "pipeline_tag": str(pipeline_tag or ""),
+            "tech_tags": list(detect_tech_tags(repo_id, tag_list)),
         }
 
     def _get_session(self):
@@ -602,9 +821,11 @@ class RemoteFeed:
         *,
         initial_size: int = 20,
         load_size: int = 5,
+        tech_tags: Iterable[object] | None = None,
     ) -> None:
         self._searcher = searcher
         self.query = (query or "").strip()
+        self.tech_tags = normalise_tech_tags(tech_tags)
         self.initial_size = max(1, int(initial_size))
         self.load_size = max(1, int(load_size))
         self._all: list[dict[str, object]] = []
@@ -643,9 +864,7 @@ class RemoteFeed:
         successes = 0
 
         try:
-            hf_page = self._searcher.search_hf_page(
-                self.query, limit=self.initial_size
-            )
+            hf_page = self._hf_page(limit=self.initial_size)
             successes += 1
             self._consume_hf(hf_page)
         except RemoteSearchError as exc:
@@ -654,9 +873,7 @@ class RemoteFeed:
             errors.append(f"{SOURCE_LABELS[SOURCE_HF]}：{NETWORK_ERROR_MESSAGE}")
 
         try:
-            ms_page = self._searcher.search_modelscope_page(
-                self.query, limit=self.initial_size
-            )
+            ms_page = self._fetch_ms_page(limit=self.initial_size)
             successes += 1
             self._consume_ms(ms_page)
         except RemoteSearchError as exc:
@@ -690,8 +907,7 @@ class RemoteFeed:
         if not self._hf_done:
             attempted = True
             try:
-                page = self._searcher.search_hf_page(
-                    self.query,
+                page = self._hf_page(
                     limit=self.load_size,
                     cursor=self._hf_cursor,
                 )
@@ -705,8 +921,7 @@ class RemoteFeed:
         if not self._ms_done:
             attempted = True
             try:
-                page = self._searcher.search_modelscope_page(
-                    self.query,
+                page = self._fetch_ms_page(
                     limit=self.load_size,
                     page=self._ms_page,
                 )
@@ -741,6 +956,27 @@ class RemoteFeed:
             pass
 
     # ---------- 内部 ----------
+
+    def _hf_page(
+        self,
+        *,
+        limit: int,
+        cursor: str | None = None,
+    ) -> RemotePage:
+        kwargs: dict[str, object] = {"limit": limit}
+        if cursor is not None:
+            kwargs["cursor"] = cursor
+        if self.tech_tags:
+            kwargs["tech_tags"] = self.tech_tags
+        return self._searcher.search_hf_page(self.query, **kwargs)
+
+    def _fetch_ms_page(
+        self, *, limit: int, page: int = 1
+    ) -> RemotePage:
+        kwargs: dict[str, object] = {"limit": limit, "page": page}
+        if self.tech_tags:
+            kwargs["tech_tags"] = self.tech_tags
+        return self._searcher.search_modelscope_page(self.query, **kwargs)
 
     def _add(self, items: Iterable[dict[str, object]]) -> None:
         for item in items:

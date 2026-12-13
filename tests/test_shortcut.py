@@ -82,7 +82,7 @@ def test_powershell_script_sets_target_and_icon() -> None:
 
 
 def test_shortcut_name_is_exact() -> None:
-    assert SHORTCUT_NAME == "FMzoz - 本地AI助手.lnk"
+    assert SHORTCUT_NAME == "FMzoz - 本地AI模型部署工具.lnk"
 
 
 def test_create_shortcut_failure_is_silent(tmp_path: Path) -> None:

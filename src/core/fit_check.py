@@ -99,6 +99,15 @@ class FitReport:
             "如果加载失败，请换更小的量化版本。"
         )
 
+    @property
+    def buffer_warning(self) -> str:
+        """下载/加载前统一展示的动态内存缓冲预警。"""
+        threshold = round(self.ram_need_gb + 2.0, 1)
+        return (
+            f"⚠️ 当您的可用内存低于 {threshold:.1f} GB 时，"
+            "模型可能无法加载或极度卡顿。"
+        )
+
 
 def guess_parameters_b(model_name: str) -> float:
     """从模型名称猜参数量（如 ``Qwen2.5-7B`` → 7.0）。

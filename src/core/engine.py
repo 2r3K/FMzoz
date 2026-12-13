@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Sequence
 
 from .hardware import GB, HardwareInfo
+from .personas import format_system_prompt
 
 __all__ = [
     "EngineError",
@@ -735,12 +736,15 @@ class LocalEngine:
         temperature: float = 0.7,
         top_p: float = 0.95,
         stop: Sequence[str] | None = None,
+        system_prompt: str | None = None,
     ) -> Iterator[str] | str:
         """生成文本。
 
         - ``stream=True`` 返回逐块迭代器；``stream=False`` 返回完整字符串。
         - ``messages`` 非空时走模型的 chat template（推荐，多轮对话要用它）；
           为空时按原始 completion 处理 ``prompt``。
+        - ``system_prompt`` 非空时，会以 ``[系统指令]...[/系统指令]`` 包裹后
+          放到对话最前面（优先于普通 system message）。
         """
         llm, _info = self._snapshot()
         limit = self._max_tokens if max_tokens is None else max(1, int(max_tokens))
@@ -755,6 +759,7 @@ class LocalEngine:
                     temperature=temperature,
                     top_p=top_p,
                     stop=stop,
+                    system_prompt=system_prompt,
                 )
             )
         return self._stream_impl(
@@ -765,6 +770,7 @@ class LocalEngine:
             temperature=temperature,
             top_p=top_p,
             stop=stop,
+            system_prompt=system_prompt,
         )
 
     def _stream_impl(
@@ -777,6 +783,7 @@ class LocalEngine:
         temperature: float,
         top_p: float,
         stop: Sequence[str] | None,
+        system_prompt: str | None = None,
     ) -> Iterator[str]:
         with self._generation_lock:
             self._stop_event.clear()
@@ -789,7 +796,29 @@ class LocalEngine:
             if stop:
                 options["stop"] = list(stop)
 
-            use_chat = bool(messages)
+            persona_block = format_system_prompt(system_prompt)
+            effective_messages = list(messages or ())
+            if persona_block:
+                if effective_messages:
+                    first = dict(effective_messages[0])
+                    if first.get("role") == "system":
+                        first["content"] = (
+                            f"{persona_block}\n\n{first.get('content', '')}"
+                        )
+                        effective_messages[0] = first
+                    else:
+                        effective_messages.insert(
+                            0,
+                            {"role": "system", "content": persona_block},
+                        )
+                else:
+                    prompt = (
+                        f"{persona_block}\n\n{prompt}"
+                        if prompt
+                        else persona_block
+                    )
+
+            use_chat = bool(effective_messages)
             chat_template = ""
             metadata = getattr(llm, "metadata", None)
             if isinstance(metadata, Mapping):
@@ -797,13 +826,13 @@ class LocalEngine:
             try:
                 if use_chat and chat_template:
                     output = llm.create_chat_completion(
-                        messages=list(messages or ()), **options
+                        messages=effective_messages, **options
                     )
                 elif use_chat:
                     # 没有 chat template 的 base 模型：退化为朴素对话格式。
                     rendered = "\n".join(
                         f"{item.get('role', 'user')}: {item.get('content', '')}"
-                        for item in messages or ()
+                        for item in effective_messages
                     )
                     output = llm.create_completion(
                         prompt=f"{rendered}\nassistant:", **options

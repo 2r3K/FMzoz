@@ -45,8 +45,12 @@ def test_dialog_exposes_continue_and_exit(app: QApplication) -> None:
     assert dialog.continue_button.text() == "继续加载"
     title = dialog.findChild(QLabel, "fitDialogTitle")
     note = dialog.findChild(QLabel, "fitDialogNote")
+    buffer_warning = dialog.findChild(QLabel, "fitDialogBufferWarning")
     assert title is not None and "很可能跑不动" in title.text()
     assert note is not None and "CPU-only" in note.text()
+    assert buffer_warning is not None
+    assert "可用内存低于" in buffer_warning.text()
+    assert f"{dialog.report.ram_need_gb + 2:.1f} GB" in buffer_warning.text()
     assert "15.2 GB" in dialog.metric_labels["ram"].text()
 
     dialog.exit_button.click()

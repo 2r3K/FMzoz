@@ -18,7 +18,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...core.recommender import ModelRecommendation
+from ...core.recommender import (
+    ROLE_MATCH,
+    ROLE_RECOMMENDED,
+    ModelRecommendation,
+)
+from ...core.remote_search import tech_tag_labels
 
 __all__ = ["ElidedLabel", "ModelCard"]
 
@@ -119,12 +124,30 @@ class ModelCard(QFrame):
             source.setObjectName("cardSourceBadge")
             source.setProperty("source", self.recommendation.source)
             title_row.addWidget(source, 0, Qt.AlignmentFlag.AlignVCenter)
+            if self.recommendation.role in {ROLE_RECOMMENDED, ROLE_MATCH}:
+                badge = QLabel(self.recommendation.role_label)
+                badge.setObjectName("cardRoleBadge")
+                badge.setProperty("role", self.visual_role)
+                title_row.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
         else:
             badge = QLabel(self.recommendation.role_label)
             badge.setObjectName("cardRoleBadge")
             badge.setProperty("role", self.visual_role)
             title_row.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
         left.addLayout(title_row)
+
+        tech_labels = tech_tag_labels(self.recommendation.tech_tags)
+        if tech_labels:
+            tech_line = QLabel(
+                "  ".join(f"[{label}]" for label in tech_labels)
+            )
+            tech_line.setObjectName("cardTechTags")
+            tech_line.setWordWrap(True)
+            tech_line.setToolTip(
+                "根据仓库名和 API 标签识别到的技术特征："
+                + "、".join(tech_labels)
+            )
+            left.addWidget(tech_line)
 
         if self._is_remote:
             use_case_text = self._remote_tags_text()

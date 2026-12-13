@@ -732,11 +732,12 @@ def test_modelscope_file_url_shape(tmp_path: Path) -> None:
         downloader.close()
 
 
-def test_modelscope_download_attempt_prints(
+def test_modelscope_download_attempt_logs(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    caplog.set_level("INFO", logger="src.core.downloader")
     downloader = ModelScopeDownloader(base_dir=tmp_path)
     filename = "qwen2.5-7b-instruct-q4_k_m.gguf"
     monkeypatch.setattr(
@@ -759,8 +760,9 @@ def test_modelscope_download_attempt_prints(
     finally:
         downloader.close()
 
-    output = capsys.readouterr().out
-    assert "尝试使用 ModelScope 下载 qwen/Qwen2.5-7B-Instruct-GGUF" in output
+    assert "尝试使用 ModelScope 下载 qwen/Qwen2.5-7B-Instruct-GGUF" in (
+        caplog.text
+    )
     assert result.repo_id == "qwen/Qwen2.5-7B-Instruct-GGUF"
     assert result.primary_file.exists()
 

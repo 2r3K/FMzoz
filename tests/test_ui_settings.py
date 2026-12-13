@@ -3,6 +3,7 @@ r"""设置页 UI 与配置联动测试（offscreen，不写真实用户配置）
 from __future__ import annotations
 
 import os
+import json
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,10 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from src.core.cloud_providers import (  # noqa: E402
+    all_providers,
+    get_provider,
+)
 from src.core.config import (  # noqa: E402
     AppConfig,
     ConfigManager,
@@ -55,7 +60,8 @@ def test_settings_defaults_and_disclaimer(
 
     assert panel.source_combo.currentData() == DOWNLOAD_SOURCE_HF_MIRROR
     assert "自动检测" in panel.path_label.text()
-    assert APP_VERSION == "V1.0.1"
+    assert APP_VERSION == "V2.0.0"
+    assert "FMzoz - 本地AI模型部署工具" in panel.about_label.text()
     assert APP_VERSION in panel.about_label.text()
     assert LICENSE_NAME in panel.about_label.text()
     labels = " ".join(
@@ -99,6 +105,142 @@ def test_save_download_source(
     assert saved and saved[0].download_source == DOWNLOAD_SOURCE_HF_OFFICIAL
     assert "已保存" in panel.status_label.text()
     panel.close()
+
+
+def test_cloud_settings_save_and_key_is_obfuscated(
+    app: QApplication, tmp_path: Path
+) -> None:
+    manager = ConfigManager(tmp_path / "settings.json")
+    panel = SettingsPanel(manager)
+    models: list[list[str]] = []
+    panel.cloud_models_ready.connect(lambda items: models.append(list(items)))
+
+    panel.cloud_provider_combo.setCurrentIndex(
+        panel.cloud_provider_combo.findData("custom_1")
+    )
+    panel.cloud_base_edit.setText("https://api.example.com/v1")
+    panel.cloud_key_edit.setText("sk-secret")
+    panel._on_cloud_models_ready(["model-a", "model-b"])
+    panel.cloud_model_combo.setCurrentIndex(1)
+    panel.save()
+
+    loaded = manager.load()
+    assert loaded.cloud_api_base == "https://api.example.com/v1"
+    assert loaded.cloud_api_key == "sk-secret"
+    assert loaded.cloud_selected_model == "model-b"
+    assert models == [["model-a", "model-b"]]
+    raw = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert raw["cloud_api_key"].startswith("b64:")
+    assert "sk-secret" not in raw["cloud_api_key"]
+    panel.close()
+
+
+def test_cloud_key_visibility_toggle(
+    app: QApplication, tmp_path: Path
+) -> None:
+    panel = _settings(tmp_path)
+    from PySide6.QtWidgets import QLineEdit
+
+    assert panel.cloud_key_edit.echoMode() == QLineEdit.EchoMode.Password
+    panel.toggle_key_button.click()
+    assert panel.cloud_key_edit.echoMode() == QLineEdit.EchoMode.Normal
+    assert panel.toggle_key_button.text() == "隐藏"
+    panel.toggle_key_button.click()
+    assert panel.cloud_key_edit.echoMode() == QLineEdit.EchoMode.Password
+    panel.close()
+
+
+def test_cloud_provider_switch_fills_and_locks_preset_url(
+    app: QApplication, tmp_path: Path
+) -> None:
+    panel = _settings(tmp_path)
+
+    assert panel.cloud_provider_combo.count() == 12
+    assert panel.cloud_provider_combo.currentData() == "deepseek"
+    assert panel.cloud_base_edit.text() == (
+        "https://api.deepseek.com/v1"
+    )
+    assert panel.cloud_base_edit.isReadOnly() is True
+    assert bool(panel.cloud_base_edit.property("locked")) is True
+
+    zhipu_index = panel.cloud_provider_combo.findData("zhipu")
+    panel.cloud_provider_combo.setCurrentIndex(zhipu_index)
+    assert panel.cloud_base_edit.text() == (
+        "https://open.bigmodel.cn/api/paas/v4"
+    )
+    assert panel.cloud_base_edit.isReadOnly() is True
+    assert "获取 API Key" in panel.provider_hint_label.text()
+    assert "open.bigmodel.cn" in panel.provider_hint_label.text()
+
+    for provider in all_providers():
+        index = panel.cloud_provider_combo.findData(provider.key)
+        assert index >= 0
+        panel.cloud_provider_combo.setCurrentIndex(index)
+        if provider.is_custom:
+            assert panel.cloud_base_edit.isReadOnly() is False
+            continue
+        assert panel.cloud_base_edit.text() == provider.base_url
+        assert panel.cloud_base_edit.isReadOnly() is True
+    panel.close()
+
+
+def test_custom_provider_slots_unlock_save_and_restore(
+    app: QApplication, tmp_path: Path
+) -> None:
+    manager = ConfigManager(tmp_path / "settings.json")
+    panel = SettingsPanel(manager)
+
+    panel.cloud_provider_combo.setCurrentIndex(
+        panel.cloud_provider_combo.findData("custom_1")
+    )
+    assert panel.cloud_base_edit.text() == ""
+    assert panel.cloud_base_edit.isReadOnly() is False
+    assert bool(panel.cloud_base_edit.property("locked")) is False
+    assert "获取 API Key" in panel.provider_hint_label.text()
+
+    panel.cloud_base_edit.setText("https://custom.example.com/v1/")
+    panel.save()
+
+    loaded = manager.load()
+    assert loaded.cloud_provider == "custom_1"
+    assert loaded.cloud_api_base == "https://custom.example.com/v1"
+    assert loaded.cloud_custom_bases["custom_1"] == (
+        "https://custom.example.com/v1"
+    )
+    raw = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert raw["provider"] == "custom_1"
+
+    panel.close()
+    restored = SettingsPanel(manager)
+    assert restored.cloud_provider_combo.currentData() == "custom_1"
+    assert restored.cloud_base_edit.text() == (
+        "https://custom.example.com/v1"
+    )
+    assert restored.cloud_base_edit.isReadOnly() is False
+
+    restored.cloud_provider_combo.setCurrentIndex(
+        restored.cloud_provider_combo.findData("custom_2")
+    )
+    assert restored.cloud_base_edit.text() == ""
+    restored.cloud_base_edit.setText("https://second.example.com/v1")
+    restored.cloud_provider_combo.setCurrentIndex(
+        restored.cloud_provider_combo.findData("custom_1")
+    )
+    assert restored.cloud_base_edit.text() == (
+        "https://custom.example.com/v1"
+    )
+
+    restored.cloud_provider_combo.setCurrentIndex(
+        restored.cloud_provider_combo.findData("custom_2")
+    )
+    restored.save()
+    reloaded = manager.load()
+    assert reloaded.cloud_provider == "custom_2"
+    assert reloaded.cloud_custom_bases == {
+        "custom_1": "https://custom.example.com/v1",
+        "custom_2": "https://second.example.com/v1",
+    }
+    restored.close()
 
 
 def test_save_model_path_and_auto_reset(

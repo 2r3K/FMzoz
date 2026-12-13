@@ -64,6 +64,28 @@ def _print_plan(info: HardwareInfo, plan: RecommendationPlan) -> None:
     print("=" * 74)
 
 
+def test_integrated_gpu_prefers_tiny_cpu_models() -> None:
+    info = HardwareInfo(
+        cpu_name="i5",
+        ram_total_gb=16.0,
+        ram_available_gb=8.0,
+        gpu_name="Intel UHD Graphics",
+        vram_total_gb=0.0,
+        vram_available_gb=0.0,
+        has_cuda=False,
+        gpu_vendor="Intel",
+        is_integrated_or_virtual=True,
+    )
+
+    plan = ModelRecommender().plan(info)
+
+    assert plan.tier == "cpu"
+    assert plan.primary.model_name.startswith("Qwen2.5-1.5B")
+    assert plan.fallback.model_name.startswith("Qwen2.5-0.5B")
+    assert "CPU" in plan.primary.notes
+    assert any("无独立显卡" in warning for warning in plan.warnings)
+
+
 def test_print_actual_recommendation() -> None:
     """用本机真实扫描结果打印推荐，并校验结构自洽。"""
     info = HardwareScanner().scan()
@@ -179,7 +201,7 @@ def test_estimate_fields_are_consistent() -> None:
 def test_model_database_is_reasonable() -> None:
     specs = rec._MODEL_DB
 
-    assert 20 <= len(specs) <= 40, "V1.0 模型库应包含 20-40 个条目"
+    assert 20 <= len(specs) <= 40, "V2.0.0 模型库应包含 20-40 个条目"
     assert len({spec.key for spec in specs}) == len(specs), "模型 key 重复"
 
     for spec in specs:

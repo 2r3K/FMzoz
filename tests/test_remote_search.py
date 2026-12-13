@@ -16,7 +16,11 @@ from src.core.remote_search import (
     RemotePage,
     RemoteSearchError,
     RemoteSearcher,
+    build_search_text,
+    detect_tech_tags,
     group_gguf_variants,
+    normalise_tech_tags,
+    tech_tag_labels,
 )
 
 
@@ -104,6 +108,7 @@ def test_hf_search_parses_and_limits_to_20() -> None:
         "source": "huggingface",
         "source_label": "HuggingFace",
         "pipeline_tag": "text-generation",
+        "tech_tags": ["quantized"],
     }
     call = session.calls[0]
     assert call["url"] == f"{HF_ENDPOINT}/api/models"
@@ -446,6 +451,85 @@ def test_modelscope_page_number_and_gguf_query() -> None:
         "page_size": 50,
         "page_number": 2,
     }
+
+
+def test_hf_tag_query_composes_keyword_and_tags() -> None:
+    session = FakeSession([FakeResponse([])])
+    searcher = RemoteSearcher(session=session)
+
+    searcher.search_hf("Qwen", tech_tags=("distill", "lora"))
+
+    params = session.calls[0]["params"]
+    assert params["search"] == "Qwen distill lora"
+    assert params["filter"] == "gguf"
+
+
+def test_modelscope_tag_query_composes_keyword_and_tags() -> None:
+    session = FakeSession([FakeResponse({"data": {"models": []}})])
+    searcher = RemoteSearcher(session=session)
+
+    searcher.search_modelscope("Qwen", tech_tags=("distill", "instruct"))
+
+    params = session.calls[0]["params"]
+    assert params["search"] == "Qwen distill instruct GGUF"
+
+
+def test_chinese_tag_labels_are_accepted_and_synonyms_collapse() -> None:
+    assert normalise_tech_tags(("蒸馏", "LoRA微调", "量化", "量化")) == (
+        "distill",
+        "lora",
+        "quantized",
+    )
+    assert build_search_text("Qwen", ("蒸馏", "LoRA微调")) == "Qwen distill lora"
+    assert tech_tag_labels(("distill", "lora")) == ("蒸馏", "LoRA微调")
+
+
+def test_no_tags_keeps_legacy_search_text() -> None:
+    assert build_search_text("Qwen") == "Qwen"
+    assert build_search_text("Qwen", source="modelscope") == "Qwen GGUF"
+
+
+def test_detect_tech_tags_from_repo_name_and_api_tags() -> None:
+    detected = detect_tech_tags(
+        "org/Qwen3-8B-Distill-LoRA-Instruct-GGUF",
+        ["gguf", "text-generation"],
+    )
+    assert detected == ("distill", "quantized", "lora", "instruct")
+
+    assert detect_tech_tags("org/Model-Pruned-Sparse", ["sparse"]) == (
+        "pruned",
+    )
+    assert detect_tech_tags("org/Model-Full-Finetune", ["full-finetune"]) == (
+        "full_finetune",
+    )
+    assert detect_tech_tags("org/ChatGLM", []) == ()
+
+
+class _TagRecordingSearcher:
+    def __init__(self) -> None:
+        self.hf_calls: list[dict] = []
+        self.ms_calls: list[dict] = []
+
+    def search_hf_page(self, query, **kwargs):
+        self.hf_calls.append({"query": query, **kwargs})
+        return RemotePage()
+
+    def search_modelscope_page(self, query, **kwargs):
+        self.ms_calls.append({"query": query, **kwargs})
+        return RemotePage()
+
+    def close(self):
+        pass
+
+
+def test_feed_forwards_selected_tags_to_both_sources() -> None:
+    searcher = _TagRecordingSearcher()
+    feed = RemoteFeed(searcher, "Qwen", tech_tags=("distill", "lora"))
+
+    feed.initial()
+
+    assert searcher.hf_calls[0]["tech_tags"] == ("distill", "lora")
+    assert searcher.ms_calls[0]["tech_tags"] == ("distill", "lora")
 
 
 class _FakeFeedSearcher:

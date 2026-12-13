@@ -24,7 +24,7 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 from src.core.hardware import HardwareInfo  # noqa: E402
 from src.core.recommender import ModelRecommender  # noqa: E402
-from src.core.storage import StorageDecision  # noqa: E402
+from src.core.storage import STORAGE_FALLBACK_MESSAGE, StorageDecision  # noqa: E402
 from src.ui.main_window import (  # noqa: E402
     MIN_WINDOW_SIZE,
     WINDOW_SIZE,
@@ -133,8 +133,31 @@ def test_warning_banner_when_storage_falls_back(app: QApplication) -> None:
     _apply(window, decision=decision)
 
     assert not window.warning_banner.isHidden()
-    assert "AppData" in window.warning_banner.text()
+    assert STORAGE_FALLBACK_MESSAGE in window.warning_banner.text()
+    assert "极度" not in window.warning_banner.text()
     assert "已回退" in window.path_label.text()
+    window.close()
+
+
+def test_integrated_gpu_banner_is_visible(app: QApplication) -> None:
+    window = MainWindow(auto_scan=False)
+    hardware = HardwareInfo(
+        cpu_name="i5",
+        ram_total_gb=16.0,
+        ram_available_gb=8.0,
+        gpu_name="Intel UHD Graphics",
+        vram_total_gb=0.0,
+        vram_available_gb=0.0,
+        has_cuda=False,
+        gpu_vendor="Intel",
+        is_integrated_or_virtual=True,
+    )
+
+    window._on_hardware_ready(hardware)
+
+    assert window.integrated_banner.isHidden() is False
+    assert "无独立显卡" in window.integrated_banner.text()
+    assert "CPU 运行模式" in window.integrated_banner.text()
     window.close()
 
 

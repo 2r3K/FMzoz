@@ -13,6 +13,7 @@ JSON 损坏 / 不可读时自动备份为 ``settings.json.corrupt`` 并重置默
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
@@ -21,19 +22,36 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .personas import CUSTOM_PERSONA_KEY, DEFAULT_PERSONA_KEY, PERSONAS
+from .knowledge import MAX_FOLDERS
+from .cloud_providers import (
+    CUSTOM_SLOT_KEYS,
+    DEFAULT_PROVIDER_KEY,
+    default_base_url,
+    find_provider_by_base,
+    get_provider,
+    normalize_provider_key,
+)
+
 __all__ = [
     "AppConfig",
     "ConfigError",
     "ConfigManager",
     "DEFAULT_CONFIG_DIR",
     "DEFAULT_FILENAME",
+    "DEFAULT_CLOUD_API_BASE",
+    "DEFAULT_PROVIDER_KEY",
     "DOWNLOAD_SOURCE_HF_MIRROR",
     "DOWNLOAD_SOURCE_HF_OFFICIAL",
     "DOWNLOAD_SOURCE_MIRROR",
     "DOWNLOAD_SOURCE_MODELSCOPE",
     "DOWNLOAD_SOURCE_OFFICIAL",
+    "decode_api_key",
+    "encode_api_key",
     "normalize_source",
 ]
+
+DEFAULT_CLOUD_API_BASE = default_base_url(DEFAULT_PROVIDER_KEY)
 
 DOWNLOAD_SOURCE_HF_MIRROR = "hf-mirror"
 DOWNLOAD_SOURCE_HF_OFFICIAL = "hf-official"
@@ -61,6 +79,40 @@ _SOURCE_ALIASES = {
     "model-scope": DOWNLOAD_SOURCE_MODELSCOPE,
     "ms": DOWNLOAD_SOURCE_MODELSCOPE,
 }
+
+_API_KEY_PREFIX = "b64:"
+
+
+def encode_api_key(api_key: str | None) -> str:
+    """配置落盘时做 Base64 混淆；空 Key 仍保持空串。"""
+    value = (api_key or "").strip()
+    if not value:
+        return ""
+    return _API_KEY_PREFIX + base64.b64encode(value.encode("utf-8")).decode("ascii")
+
+
+def decode_api_key(raw: str | None) -> str:
+    """读取 ``b64:`` 混淆 Key；兼容早期明文 Key 与损坏值。"""
+    value = (raw or "").strip()
+    if not value:
+        return ""
+    if not value.startswith(_API_KEY_PREFIX):
+        return value
+    encoded = value[len(_API_KEY_PREFIX) :]
+    try:
+        return base64.b64decode(encoded, validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return ""
+
+
+def _normalize_cloud_base(value: Any) -> str:
+    """云端 Base URL 只接受 http(s)，去尾斜杠并限制长度。"""
+    if not isinstance(value, str):
+        return ""
+    normalized = value.strip().rstrip("/")
+    if not normalized.lower().startswith(("http://", "https://")):
+        return ""
+    return normalized[:500]
 
 
 def normalize_source(
@@ -99,9 +151,33 @@ class AppConfig:
     manual_scan_dirs: list[str] = field(default_factory=list)
     # 首次启动欢迎提示只显示一次。
     first_run_tip_shown: bool = False
+    # 对话角色人设：default / doctor / firefighter / lawyer / custom。
+    persona_key: str = DEFAULT_PERSONA_KEY
+    custom_persona_prompt: str = ""
+    # 本地知识库文件夹（最多 10 个；空列表表示未启用）。
+    knowledge_dirs: list[str] = field(default_factory=list)
+    # 云端 OpenAI 兼容 API。
+    # cloud_provider 是服务商 key（deepseek / custom_1 ...）；cloud_api_base
+    # 永远是当前生效的地址。自定义槽位的地址另存于 cloud_custom_bases，
+    # 这样在 5 个槽位之间切换或重启后都能恢复各自填写的 URL。
+    cloud_provider: str = DEFAULT_PROVIDER_KEY
+    cloud_api_base: str = DEFAULT_CLOUD_API_BASE
+    cloud_custom_bases: dict[str, str] = field(default_factory=dict)
+    cloud_api_key: str = ""
+    cloud_selected_model: str = ""
+
+    @property
+    def provider(self) -> str:
+        """配置文件中 ``provider`` 字段的只读别名。"""
+        return self.cloud_provider
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        # 落盘时混淆 Key；内存中的 AppConfig 仍是明文，UI/请求直接使用。
+        data["cloud_api_key"] = encode_api_key(self.cloud_api_key)
+        # 配置文件里使用更直观的 provider 字段；同时兼容内部旧命名。
+        data["provider"] = data.pop("cloud_provider")
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> AppConfig:
@@ -169,12 +245,112 @@ class ConfigManager:
         first_run_tip_shown = (
             raw_tip_shown if isinstance(raw_tip_shown, bool) else bool(raw_tip_shown)
         )
+        raw_persona = data.get("persona_key", DEFAULT_PERSONA_KEY)
+        persona_key = (
+            raw_persona.strip()
+            if isinstance(raw_persona, str)
+            else DEFAULT_PERSONA_KEY
+        )
+        if persona_key not in PERSONAS:
+            persona_key = DEFAULT_PERSONA_KEY
+        raw_custom = data.get("custom_persona_prompt", "")
+        custom_persona_prompt = (
+            raw_custom.strip() if isinstance(raw_custom, str) else ""
+        )[:4000]
+        if persona_key == CUSTOM_PERSONA_KEY and not custom_persona_prompt:
+            persona_key = DEFAULT_PERSONA_KEY
+
+        raw_knowledge = data.get("knowledge_dirs", [])
+        if isinstance(raw_knowledge, str):
+            raw_knowledge = [raw_knowledge]
+        knowledge_dirs: list[str] = []
+        seen_knowledge: set[str] = set()
+        if isinstance(raw_knowledge, list):
+            for item in raw_knowledge:
+                if not isinstance(item, str):
+                    continue
+                value = item.strip()
+                if not value:
+                    continue
+                key = os.path.normcase(os.path.abspath(value))
+                if key in seen_knowledge:
+                    continue
+                seen_knowledge.add(key)
+                knowledge_dirs.append(value)
+                if len(knowledge_dirs) >= MAX_FOLDERS:
+                    break
+
+        # 自定义槽位各自保存一份 URL，切换槽位/重启后都能恢复。
+        custom_bases: dict[str, str] = {}
+        raw_custom_bases = data.get("cloud_custom_bases", {})
+        if isinstance(raw_custom_bases, dict):
+            for key in CUSTOM_SLOT_KEYS:
+                normalized = _normalize_cloud_base(raw_custom_bases.get(key))
+                if normalized:
+                    custom_bases[key] = normalized
+
+        raw_cloud_base = _normalize_cloud_base(data.get("cloud_api_base", ""))
+
+        # provider 是首选事实来源；兼容云端字段名和旧配置（只有 Base URL）。
+        provider = normalize_provider_key(data.get("cloud_provider"))
+        if not provider:
+            provider = normalize_provider_key(data.get("provider"))
+        if not provider:
+            matched = find_provider_by_base(raw_cloud_base)
+            if matched is not None:
+                provider = matched.key
+            elif raw_cloud_base:
+                # 旧版本保存的未知地址自动归入“自定义 1”，不丢失用户输入。
+                provider = CUSTOM_SLOT_KEYS[0]
+            else:
+                provider = DEFAULT_PROVIDER_KEY
+        elif (
+            provider == DEFAULT_PROVIDER_KEY
+            and raw_cloud_base
+            and raw_cloud_base != DEFAULT_CLOUD_API_BASE
+        ):
+            # AppConfig 的 provider 有默认值。仅设置 cloud_api_base 的旧调用方
+            # 会带着默认 deepseek 落盘；此时按地址反推，避免自定义地址被覆盖。
+            matched = find_provider_by_base(raw_cloud_base)
+            provider = (
+                matched.key if matched is not None else CUSTOM_SLOT_KEYS[0]
+            )
+
+        provider_info = get_provider(provider)
+        if provider_info is not None and provider_info.is_custom:
+            if raw_cloud_base:
+                custom_bases[provider] = raw_cloud_base
+            cloud_api_base = raw_cloud_base or custom_bases.get(provider, "")
+        else:
+            # 预设厂商以内置地址为准，避免旧配置里的错误/过期地址残留。
+            cloud_api_base = (
+                provider_info.base_url
+                if provider_info is not None
+                else DEFAULT_CLOUD_API_BASE
+            )
+
+        cloud_api_key = decode_api_key(data.get("cloud_api_key", ""))
+        raw_cloud_model = data.get("cloud_selected_model", "")
+        cloud_selected_model = (
+            raw_cloud_model.strip()
+            if isinstance(raw_cloud_model, str)
+            else ""
+        )[:200]
+
         return AppConfig(
             model_save_path=model_save_path,
             use_mirror=use_mirror,
             download_source=source,
             manual_scan_dirs=manual_scan_dirs,
             first_run_tip_shown=first_run_tip_shown,
+            persona_key=persona_key,
+            custom_persona_prompt=custom_persona_prompt,
+            knowledge_dirs=knowledge_dirs,
+            cloud_provider=provider,
+            cloud_api_base=cloud_api_base,
+            cloud_custom_bases=custom_bases,
+            cloud_api_key=cloud_api_key,
+            cloud_selected_model=cloud_selected_model,
         )
 
     def load(self) -> AppConfig:

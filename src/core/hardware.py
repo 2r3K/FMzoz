@@ -78,7 +78,53 @@ def _is_virtual_or_basic(name: str) -> bool:
         or "hyper-v" in low
         or "remote desktop" in low
         or "virtual" in low
+        or "virtualbox" in low
+        or "vbox" in low
+        or "qxl" in low
+        or "virtio" in low
+        or "llvmpipe" in low
+        or "swiftshader" in low
     )
+
+
+def _looks_integrated_or_virtual(
+    name: str,
+    vram_total_gb: float,
+    has_cuda: bool,
+    vendor: str,
+) -> bool:
+    """识别无独显 / 虚拟显卡 / 小显存设备。
+
+    这类设备继续按“有独显”展示会让用户误以为可以 GPU 加速。Intel Arc 等
+    独显不在降级范围；Intel UHD/Iris、VMware/VirtualBox、小于 2 GB 显存
+    以及完全未识别到显卡的情况都返回 True。
+    """
+    low = (name or "").lower()
+    if not low.strip():
+        return True
+    if any(
+        token in low
+        for token in (
+            "vmware",
+            "svga",
+            "virtualbox",
+            "vbox",
+            "hyper-v",
+            "qxl",
+            "virtio",
+            "llvmpipe",
+            "swiftshader",
+            "microsoft basic",
+            "basic display",
+            "remote desktop",
+        )
+    ):
+        return True
+    if vendor == "Intel" and "arc" not in low:
+        return True
+    if float(vram_total_gb or 0.0) < 2.0:
+        return True
+    return False
 
 
 def _adapter_ram_gb(value: Any) -> float:
@@ -156,6 +202,7 @@ class HardwareInfo:
     has_nvidia_gpu: bool = False
     gpu_vendor: str = ""          # NVIDIA / AMD / Intel / ""（未知或无卡）
     gpu_source: str = "none"      # nvidia-smi / wmic / powershell-cim / registry / none
+    is_integrated_or_virtual: bool = False
 
     @property
     def ram_used_gb(self) -> float:
@@ -179,6 +226,7 @@ class HardwareInfo:
             "has_nvidia_gpu": self.has_nvidia_gpu,
             "gpu_vendor": self.gpu_vendor,
             "gpu_source": self.gpu_source,
+            "is_integrated_or_virtual": self.is_integrated_or_virtual,
         }
 
 
@@ -495,6 +543,12 @@ class HardwareScanner:
             has_nvidia_gpu=gpu.vendor == "NVIDIA",
             gpu_vendor=gpu.vendor,
             gpu_source=gpu.source,
+            is_integrated_or_virtual=_looks_integrated_or_virtual(
+                gpu.name,
+                gpu.vram_total_gb,
+                gpu.has_cuda,
+                gpu.vendor,
+            ),
         )
 
 

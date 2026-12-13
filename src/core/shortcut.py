@@ -3,7 +3,7 @@ r"""Windows 桌面快捷方式（静默创建，失败不打扰用户）。
 用户解压绿色版后常常不知道去哪个目录找 ``FMzoz.exe``。打包版第一次启动时
 在后台调用 PowerShell 的 ``WScript.Shell`` 在桌面生成快捷方式：
 
-- 文件名固定为 ``FMzoz - 本地AI助手.lnk``；
+- 文件名固定为 ``FMzoz - 本地AI模型部署工具.lnk``；
 - 目标指向当前 ``FMzoz.exe``，工作目录为 exe 所在目录；
 - 图标使用 exe 内嵌图标（``IconLocation = "<exe>,0"``）；
 - 已存在则直接跳过；
@@ -27,7 +27,7 @@ __all__ = [
     "start_desktop_shortcut",
 ]
 
-SHORTCUT_NAME = "FMzoz - 本地AI助手.lnk"
+SHORTCUT_NAME = "FMzoz - 本地AI模型部署工具.lnk"
 
 _PS_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
@@ -52,7 +52,7 @@ try {
     $shortcut.TargetPath = $exe
     $shortcut.WorkingDirectory = Split-Path -Parent $exe
     $shortcut.IconLocation = "$exe,0"
-    $shortcut.Description = 'FMzoz - 本地AI助手'
+    $shortcut.Description = 'FMzoz - 本地AI模型部署工具'
     $shortcut.Save()
     exit 0
 } catch {

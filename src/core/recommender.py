@@ -50,6 +50,7 @@ __all__ = [
     "ROLE_ALTERNATIVE",
     "ROLE_FALLBACK",
     "ROLE_RECOMMENDED",
+    "ROLE_MATCH",
     "ROLE_REMOTE",
     "ROLE_SEARCH",
 ]
@@ -60,6 +61,7 @@ ROLE_FALLBACK = "fallback"
 ROLE_ALTERNATIVE = "alternative"
 ROLE_SEARCH = "search"
 ROLE_REMOTE = "remote"
+ROLE_MATCH = "match"
 
 _ROLE_LABELS = {
     ROLE_RECOMMENDED: "推荐项",
@@ -67,6 +69,7 @@ _ROLE_LABELS = {
     ROLE_ALTERNATIVE: "备选",
     ROLE_SEARCH: "搜索结果",
     ROLE_REMOTE: "全网发现",
+    ROLE_MATCH: "适配",
 }
 
 # ---------- 适配程度 ----------
@@ -87,6 +90,7 @@ _FIT_LABELS = {
 # ---------- 档位 ----------
 _TIER_LABELS = {
     "tiny": "极小模型档（显存 < 3 GB 或内存 < 8 GB）",
+    "cpu": "无独立显卡 · CPU 极速档",
     "minimum": "入门档（3–4 GB 显存）",
     "low": "主流入门档（4–6 GB 显存，混合推理）",
     "mid": "中端档（6–8 GB 显存，全显存）",
@@ -326,7 +330,7 @@ _MODEL_DB: tuple[_ModelSpec, ...] = (
         description="推理蒸馏模型，数学与代码推理较强",
         model_license="MIT",
     ),
-    # ---------- 以下为 V1.0 扩展目录：更多尺寸 / 量化 / 场景 ----------
+    # ---------- 以下为 V2.0.0 扩展目录：更多尺寸 / 量化 / 场景 ----------
     _ModelSpec(
         key="qwen2.5-coder-1.5b-q4",
         model_name="Qwen2.5-Coder-1.5B-Instruct",
@@ -567,6 +571,9 @@ class ModelRecommendation:
     downloads: int = 0
     last_modified: str = ""
     tags: tuple[str, ...] = ()
+    # 全网搜索识别出的技术标签（distill / quantized / lora 等 key），
+    # UI 用 TECH_TAG_LABELS 映射成中文胶囊文案。
+    tech_tags: tuple[str, ...] = ()
 
     @property
     def is_remote(self) -> bool:
@@ -609,6 +616,7 @@ class ModelRecommendation:
             "downloads": self.downloads,
             "last_modified": self.last_modified,
             "tags": list(self.tags),
+            "tech_tags": list(self.tech_tags),
         }
 
 
@@ -771,6 +779,14 @@ class ModelRecommender:
         vram = max(0.0, float(hardware.vram_total_gb))
         ram = max(0.0, float(hardware.ram_total_gb))
 
+        if getattr(hardware, "is_integrated_or_virtual", False):
+            return self._build_plan(
+                hardware,
+                tier="cpu",
+                primary_key="qwen2.5-1.5b-q4",
+                fallback_key="qwen2.5-0.5b-q4",
+            )
+
         if vram < self.min_vram_gb or ram < self.min_ram_gb:
             return self._build_plan(
                 hardware,
@@ -870,14 +886,22 @@ class ModelRecommender:
         fallback_spec = self._spec(fallback_key)
 
         primary_note = (
-            "显存或内存不足，已降级到极小模型"
-            if tier == "tiny"
-            else None
+            "无独立显卡，已切换 CPU 极速模式，优先 1.5B 小模型"
+            if tier == "cpu"
+            else (
+                "显存或内存不足，已降级到极小模型"
+                if tier == "tiny"
+                else None
+            )
         )
         fallback_note = (
-            "极速运行，适合硬件，但能力很弱，仅适合简单问答"
-            if tier == "tiny"
-            else "极速运行，适合硬件，但能力较弱，适合快速问答或草稿"
+            "CPU 极速运行，体积小、响应快，但能力有限"
+            if tier == "cpu"
+            else (
+                "极速运行，适合硬件，但能力很弱，仅适合简单问答"
+                if tier == "tiny"
+                else "极速运行，适合硬件，但能力较弱，适合快速问答或草稿"
+            )
         )
 
         primary = self._make(
@@ -894,7 +918,7 @@ class ModelRecommender:
         )
 
         alternatives: list[ModelRecommendation] = []
-        if tier != "tiny":
+        if tier not in {"tiny", "cpu"}:
             priority = _ALT_PRIORITY_MINIMUM if tier == "minimum" else _ALT_PRIORITY
             seen = {primary_spec.key, fallback_spec.key}
             for key in priority:
@@ -942,6 +966,10 @@ class ModelRecommender:
         ram = float(hardware.ram_total_gb)
         messages: list[str] = []
 
+        if getattr(hardware, "is_integrated_or_virtual", False):
+            messages.append(
+                "无独立显卡，已切换 CPU 极速模式，优先推荐 1.5B/0.5B 小模型。"
+            )
         if vram < self.min_vram_gb:
             messages.append(
                 f"显存只有 {vram:.1f} GB（低于 {self.min_vram_gb:g} GB 红线），已降级为极小模型。"

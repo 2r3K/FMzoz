@@ -22,7 +22,7 @@ from src.core.downloader import LOCAL_NONE, LocalModelState  # noqa: E402
 from src.core.hardware import HardwareInfo  # noqa: E402
 from src.core.library import LocalModelManager  # noqa: E402
 from src.core.recommender import ModelRecommender  # noqa: E402
-from src.core.remote_search import HF_MIRROR_ENDPOINT, RemoteFeedPage  # noqa: E402
+from src.core.remote_search import HF_MIRROR_ENDPOINT, RemoteFeedPage, RemotePage  # noqa: E402
 from src.core.storage import StorageDecision  # noqa: E402
 from src.ui.main_window import MainWindow  # noqa: E402
 from src.ui.widgets.gguf_dialog import GGUFSelectionDialog  # noqa: E402
@@ -106,12 +106,12 @@ def _remote_item(
     }
 
 
-def _window() -> tuple[MainWindow, FakeDownloader]:
+def _window(factory=None) -> tuple[MainWindow, FakeDownloader]:
     downloader = FakeDownloader()
     window = MainWindow(
         auto_scan=False,
         downloader=downloader,
-        remote_searcher_factory=lambda: None,
+        remote_searcher_factory=factory or (lambda: None),
     )
     hardware = _hardware()
     window._on_hardware_ready(hardware)
@@ -150,9 +150,10 @@ def _variant(name: str = "model-Q4_K_M.gguf", quant: str = "Q4_K_M"):
 
 def test_mode_switch_shows_remote_prompt_and_placeholder(app: QApplication) -> None:
     window, _ = _window()
-    assert window.search_mode.count() == 2
+    assert window.search_mode.count() == 3
     assert window.search_mode.itemText(0) == "本地推荐"
     assert window.search_mode.itemText(1) == "全网搜索"
+    assert window.search_mode.itemText(2) == "全网智能匹配"
 
     window.search_mode.setCurrentIndex(1)
 
@@ -162,6 +163,161 @@ def test_mode_switch_shows_remote_prompt_and_placeholder(app: QApplication) -> N
     assert empty is not None
     assert empty.objectName() == "remotePrompt"
     assert window.count_label.text() == "全网搜索"
+    window.close()
+
+
+def test_tech_tag_pills_show_in_remote_modes_and_are_multi_select(
+    app: QApplication,
+) -> None:
+    window, _ = _window(lambda: _FakeSearcher(hf_count=0, ms_count=0))
+    assert window.tech_tag_bar.isHidden() is True
+
+    window.search_mode.setCurrentIndex(1)
+    assert window.tech_tag_bar.isHidden() is False
+    labels = [button.text() for button in window._tech_tag_buttons.values()]
+    assert labels == ["蒸馏", "量化", "剪枝", "全量微调", "LoRA微调", "指令微调"]
+    assert window.selected_tech_tags() == ()
+
+    window._tech_tag_buttons["distill"].click()
+    window._tech_tag_buttons["lora"].click()
+    assert window.selected_tech_tags() == ("distill", "lora")
+    assert "蒸馏" in window.status_label.text()
+    assert "LoRA微调" in window.status_label.text()
+
+    window.search_mode.setCurrentIndex(2)
+    app.processEvents()
+    assert window.tech_tag_bar.isHidden() is False
+    assert window.selected_tech_tags() == ("distill", "lora")
+    worker = window._remote_worker
+    if worker is not None:
+        _wait(app, lambda: not worker.isRunning())
+        app.processEvents()
+    window.close()
+
+
+def test_result_card_shows_chinese_tech_tags(app: QApplication) -> None:
+    window, _ = _remote_window()
+    window._on_remote_results(
+        "Qwen",
+        [
+            _remote_item("org/Qwen3-8B-Distill-LoRA-Instruct-GGUF"),
+        ],
+    )
+    card = window.cards[0]
+    tags = card.findChild(QLabel, "cardTechTags")
+
+    assert tags is not None
+    assert "[蒸馏]" in tags.text()
+    assert "[量化]" in tags.text()
+    assert "[LoRA微调]" in tags.text()
+    assert "[指令微调]" in tags.text()
+    window.close()
+
+
+def test_selected_tags_are_forwarded_to_remote_feed(
+    app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(main_window_module, "RemoteSearchWorker", _FakeRemoteWorker)
+    window, _ = _window(lambda: _FakeSearcher(hf_count=0, ms_count=0))
+    window.search_mode.setCurrentIndex(1)
+    window.search_edit.setText("Qwen")
+    window._tech_tag_buttons["distill"].click()
+    window._tech_tag_buttons["lora"].click()
+
+    window._start_remote_search()
+    app.processEvents()
+
+    assert window._remote_feed is not None
+    assert window._remote_feed.tech_tags == ("distill", "lora")
+    assert "技术标签「蒸馏、LoRA微调」" in window.summary_label.text()
+    worker = window._remote_worker
+    assert worker is not None
+    worker.gate.set()
+    _wait(app, lambda: not worker.isRunning())
+    app.processEvents()
+    window.close()
+
+
+class _FakeSearcher:
+    def __init__(self, hf_count: int = 16, ms_count: int = 16) -> None:
+        self.hf_count = hf_count
+        self.ms_count = ms_count
+        self.closed = False
+
+    @staticmethod
+    def _items(count: int, source: str) -> tuple[dict[str, object], ...]:
+        return tuple(
+            {
+                "repo_id": f"org/Qwen2.5-7B-Instruct-GGUF-{source}-{index}",
+                "downloads": 1000 - index,
+                "last_modified": "2026-01-01",
+                "tags": ["gguf", "Q4_K_M"],
+                "source": source,
+                "source_label": "ModelScope" if source == "modelscope" else "HuggingFace",
+            }
+            for index in range(count)
+        )
+
+    def search_hf_page(self, query: str, *, limit: int = 20, cursor=None, **kwargs):
+        return RemotePage(items=self._items(self.hf_count, "huggingface"))
+
+    def search_modelscope_page(
+        self, query: str, *, limit: int = 20, page: int = 1, **kwargs
+    ):
+        return RemotePage(items=self._items(self.ms_count, "modelscope"))
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_smart_mode_auto_loads_30_plus_and_marks_roles(
+    app: QApplication,
+) -> None:
+    searcher = _FakeSearcher(hf_count=16, ms_count=16)
+    window, _ = _window(lambda: searcher)
+
+    window.search_mode.setCurrentIndex(2)
+    _wait(app, lambda: len(window.cards) >= 30, timeout=5.0)
+
+    assert window._remote_smart is True
+    assert len(window.cards) == 30
+    assert window.count_label.text() == "已加载 30 个智能匹配结果"
+    assert "智能匹配" in window.summary_label.text()
+    assert window.search_edit.isEnabled() is False
+    assert window.search_button.text() == "重新匹配"
+    roles = {card.recommendation.role for card in window.cards}
+    assert "recommended" in roles
+    assert all(card.recommendation.params_b == 7.0 for card in window.cards)
+    window.close()
+
+
+def test_remote_over_limit_download_is_blocked(
+    app: QApplication,
+) -> None:
+    window, _ = _remote_window()
+    recommendation = window._remote_to_recommendation(
+        {
+            "repo_id": "org/DeepSeek-14B-Instruct-GGUF",
+            "downloads": 10,
+            "last_modified": "2026-01-01",
+            "tags": ["gguf", "Q4_K_M"],
+            "source": "huggingface",
+            "source_label": "HuggingFace",
+        }
+    )
+    seen: list[object] = []
+
+    def ask(_rec, risk):
+        seen.append(risk)
+        return False
+
+    window._ask_remote_download_risk = ask
+    window._on_download_requested(recommendation)
+
+    assert seen
+    assert getattr(seen[0], "needs_warning", False) is True
+    assert window._remote_file_worker is None
+    assert "已取消下载" in window.status_label.text()
     window.close()
 
 

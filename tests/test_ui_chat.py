@@ -16,6 +16,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from src.core.engine import InferencePlan  # noqa: E402
+from src.core.config import AppConfig, ConfigManager  # noqa: E402
 from src.core.fit_check import FitReport  # noqa: E402
 from src.core.hardware import HardwareInfo  # noqa: E402
 from src.core.library import LocalModelManager  # noqa: E402
@@ -83,12 +84,13 @@ class FakeEngine:
             backend_supported=True,
         )
 
-    def generate(self, prompt, stream=True, *, messages=None, max_tokens=512):
+    def generate(self, prompt, stream=True, *, messages=None, max_tokens=512, system_prompt=None):
         self.generate_calls.append(
             {
                 "prompt": prompt,
                 "messages": list(messages or []),
                 "max_tokens": max_tokens,
+                "system_prompt": system_prompt,
             }
         )
         self._stop = False
@@ -134,7 +136,11 @@ class SlowManager(LocalModelManager):
         return super().scan_all()
 
 
-def _window(tmp_path: Path, engine: FakeEngine | None = None) -> tuple[MainWindow, Path]:
+def _window(
+    tmp_path: Path,
+    engine: FakeEngine | None = None,
+    config_manager=None,
+) -> tuple[MainWindow, Path]:
     root = tmp_path / "models"
     _write_model(root)
     manager = LocalModelManager(base_dir=root)
@@ -142,6 +148,7 @@ def _window(tmp_path: Path, engine: FakeEngine | None = None) -> tuple[MainWindo
         auto_scan=False,
         library_manager=manager,
         chat_engine=engine or FakeEngine(),
+        config_manager=config_manager,
     )
     return window, root
 
@@ -473,6 +480,126 @@ def test_load_warning_can_cancel(
     assert engine.loaded_path is None
     assert panel.load_status_label.text() == "已取消加载"
     assert "已取消加载" in window.status_label.text()
+    window.close()
+
+
+def test_persona_switch_and_custom_prompt_persist(
+    app: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = ConfigManager(tmp_path / "settings.json")
+    window, _ = _window(tmp_path, FakeEngine(), config)
+    panel = _open_chat(app, window)
+
+    doctor = panel.persona_combo.findData("doctor")
+    panel.persona_combo.setCurrentIndex(doctor)
+    app.processEvents()
+
+    assert panel.persona_key == "doctor"
+    assert "医生咨询中" in panel.title_label.text()
+    assert "医生咨询中" in panel._welcome_title.text()
+    assert "全科医生" in panel.persona_system_prompt
+    assert config.load().persona_key == "doctor"
+
+    monkeypatch.setattr(
+        chat_panel_module,
+        "ask_persona_prompt",
+        lambda *args, **kwargs: ("你是一个擅长讲故事的童话作家。", True),
+    )
+    custom = panel.persona_combo.findData("custom")
+    panel.persona_combo.setCurrentIndex(custom)
+    app.processEvents()
+
+    assert panel.persona_key == "custom"
+    assert "自定义角色中" in panel.title_label.text()
+    assert panel.persona_system_prompt == "你是一个擅长讲故事的童话作家。"
+    assert config.load().persona_key == "custom"
+    assert config.load().custom_persona_prompt == "你是一个擅长讲故事的童话作家。"
+    window.close()
+
+
+def test_knowledge_injection_appends_retrieved_context(
+    app: QApplication,
+    tmp_path: Path,
+) -> None:
+    docs = tmp_path / "kb"
+    docs.mkdir()
+    (docs / "health.txt").write_text(
+        "失眠可以先固定起床时间，睡前一小时不看手机。"
+        "如果持续两周以上，建议到睡眠门诊评估。",
+        encoding="utf-8",
+    )
+    config = ConfigManager(tmp_path / "settings.json")
+    config.save(AppConfig(knowledge_dirs=[str(docs)]))
+    engine = FakeEngine()
+    window, _ = _window(tmp_path, engine, config)
+    panel = _open_chat(app, window)
+    _wait(app, lambda: panel.knowledge_enabled, timeout=5.0)
+
+    assert "已加载 1 个知识库" in panel.knowledge_hint.text()
+    panel._on_load_clicked()
+    _wait(app, lambda: panel._loaded_path is not None)
+    panel.input_edit.setPlainText("失眠应该怎么办？")
+    panel.send_button.click()
+    _wait(app, lambda: bool(engine.generate_calls))
+
+    call = engine.generate_calls[-1]
+    assert "请基于以下本地知识库内容回答用户的问题" in call["prompt"]
+    assert "失眠可以先固定起床时间" in call["prompt"]
+    user_message = [
+        item for item in call["messages"] if item.get("role") == "user"
+    ][-1]
+    assert "[知识库内容]" in user_message["content"]
+    assert "[用户问题]：失眠应该怎么办？" in user_message["content"]
+    window.close()
+
+
+def test_knowledge_button_updates_hint(
+    app: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    docs = tmp_path / "kb"
+    docs.mkdir()
+    (docs / "note.md").write_text("本地知识库测试内容。", encoding="utf-8")
+    config = ConfigManager(tmp_path / "settings.json")
+    window, _ = _window(tmp_path, FakeEngine(), config)
+    panel = _open_chat(app, window)
+    assert "未启用" in panel.knowledge_hint.text()
+
+    monkeypatch.setattr(
+        chat_panel_module,
+        "ask_knowledge_dirs",
+        lambda *args, **kwargs: ([str(docs)], True),
+    )
+    panel.knowledge_button.click()
+    _wait(app, lambda: panel.knowledge_enabled, timeout=5.0)
+
+    assert "已加载 1 个知识库" in panel.knowledge_hint.text()
+    assert config.load().knowledge_dirs == [str(docs)]
+    window.close()
+
+
+def test_persona_system_prompt_passed_to_generation(
+    app: QApplication,
+    tmp_path: Path,
+) -> None:
+    engine = FakeEngine()
+    window, _ = _window(tmp_path, engine)
+    panel = _open_chat(app, window)
+
+    panel._on_load_clicked()
+    _wait(app, lambda: panel._loaded_path is not None)
+    doctor = panel.persona_combo.findData("doctor")
+    panel.persona_combo.setCurrentIndex(doctor)
+    panel.input_edit.setPlainText("最近总是失眠怎么办？")
+    panel.send_button.click()
+    _wait(app, lambda: bool(engine.generate_calls))
+
+    call = engine.generate_calls[-1]
+    assert "全科医生" in call["system_prompt"]
+    assert call["messages"][0]["role"] == "system"
     window.close()
 
 

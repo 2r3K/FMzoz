@@ -12,6 +12,13 @@ dist/
 vendor/
 *.spec
 
+# ---- 本地 DLC / 重型训练引擎（数 GB，绝不入库） ----
+FMzoz_DLC/
+python_env/
+python_runtime/
+*.gguf
+*.safetensors
+
 # ---- 软著等生成文档（源码、截图和 Markdown 保留） ----
 docs/*.pdf
 docs/*.docx

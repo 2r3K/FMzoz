@@ -1,4 +1,4 @@
-r"""V1.0 推荐页搜索与刷新动画测试（offscreen）。"""
+r"""V2.0.0 推荐页搜索与刷新动画测试（offscreen）。"""
 
 from __future__ import annotations
 

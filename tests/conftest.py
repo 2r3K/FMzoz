@@ -31,3 +31,12 @@ def tmp_path():
         yield path
     finally:
         shutil.rmtree(path, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_runtime_state(tmp_path, monkeypatch):
+    """隔离真实引擎状态，避免测试读取开发机上的 DLC 挂载。"""
+    monkeypatch.setenv(
+        "FMZOZ_RUNTIME_STATE",
+        str(tmp_path / "configs" / "real_runtime.json"),
+    )

@@ -1,4 +1,4 @@
-r"""生成软著申请材料：源码文档与软件说明书。
+﻿r"""生成软著申请材料：源码文档与软件说明书。
 
 用法（项目根目录）::
 
@@ -9,7 +9,7 @@ r"""生成软著申请材料：源码文档与软件说明书。
 - docs/source_code_full.docx   应用源码完整版，50 行/页
 - docs/Software_Manual.docx    软件说明书（含 UI 截图）
 
-说明：源码文档页眉按用户要求固定为 V1.0.0；软件说明书对应当前产品 V1.0.1。
+说明：源码文档与软件说明书对应当前产品 V2.0.0。
 """
 
 from __future__ import annotations
@@ -31,10 +31,10 @@ from docx.oxml import OxmlElement  # noqa: E402
 from docx.oxml.ns import qn  # noqa: E402
 from docx.shared import Cm, Pt, RGBColor  # noqa: E402
 
-SOURCE_VERSION = "V1.0.0"
-PRODUCT_VERSION = "V1.0.1"
-SOURCE_TITLE = f"软件全称：FMzoz 本地AI模型助手，版本号：{SOURCE_VERSION}"
-PRODUCT_TITLE = f"FMzoz 本地AI模型助手 · 软件说明书 · {PRODUCT_VERSION}"
+SOURCE_VERSION = "V2.0.0"
+PRODUCT_VERSION = "V2.0.0"
+SOURCE_TITLE = f"软件全称：FMzoz - 本地AI模型部署工具，版本号：{SOURCE_VERSION}"
+PRODUCT_TITLE = f"FMzoz - 本地AI模型部署工具 · 软件说明书 · {PRODUCT_VERSION}"
 LINES_PER_PAGE = 50
 SUBMIT_PAGES = 30
 
@@ -178,7 +178,16 @@ def _app_source_files() -> list[Path]:
 
 
 def _all_source_files() -> list[Path]:
-    ignored = {".venv", "build", "dist", "__pycache__", "vendor", ".pytest_cache"}
+    ignored = {
+        ".venv",
+        "build",
+        "dist",
+        "__pycache__",
+        "vendor",
+        ".pytest_cache",
+        "FMzoz_DLC",
+        "python_env",
+    }
     result: list[Path] = []
     for path in ROOT.rglob("*.py"):
         parts = set(path.parts)
@@ -424,7 +433,7 @@ def _build_manual(target: Path) -> None:
     title = document.add_paragraph()
     title.alignment = WD_ALIGN_PARAGRAPH.CENTER
     title.paragraph_format.space_before = Pt(24)
-    run = title.add_run("FMzoz 本地AI模型助手")
+    run = title.add_run("FMzoz - 本地AI模型部署工具")
     _set_east_asia(run, "Microsoft YaHei")
     run.font.size = Pt(28)
     run.font.bold = True
@@ -471,7 +480,7 @@ def _build_manual(target: Path) -> None:
     _heading(document, "1  软件简介")
     _body(
         document,
-        "FMzoz 本地AI模型助手是一款面向普通用户的 Windows 桌面工具，"
+        "FMzoz - 本地AI模型部署工具是一款面向普通用户的 Windows 桌面工具，"
         "用于检测本机硬件、推荐适合的 GGUF 模型、下载或导入模型，"
         "并在本机完成对话推理。软件不提供联网生成式 AI 服务，"
         "聊天内容、模型文件和推理过程均不离开本机。",
@@ -492,8 +501,14 @@ def _build_manual(target: Path) -> None:
     _bullet(document, "硬件检测与模型推荐：CPU、内存、NVIDIA 显卡/显存、存储路径。")
     _bullet(document, "本地模型库：扫描、导入、打开目录、安全删除 GGUF。")
     _bullet(document, "全网搜索：HuggingFace / ModelScope 实时搜索，支持多 GGUF 版本选择。")
+    _bullet(document, "技术标签：蒸馏 / 量化 / 剪枝 / 全量微调 / LoRA微调 / 指令微调，多选组合搜索。")
     _bullet(document, "本地对话：加载 GGUF 后流式生成，支持 Markdown、停止与简短回答。")
     _bullet(document, "加载前资源预检：内存/显存不足时“继续加载 / 退出加载”。")
+    _bullet(document, "一键解压启动器：自动创建桌面图标并启动主程序。")
+    _bullet(document, "角色人设：默认 / 医生 / 消防员 / 律师 / 自定义，提示词注入对话。")
+    _bullet(document, "本地知识库：最多 10 个文件夹，支持 txt/md/pdf 的切片与关键字检索。")
+    _bullet(document, "功能工作台：工具集精简加载模型，提供 TXT/MD 文档分段翻译与另存为。")
+    _bullet(document, "云端算力：OpenAI 兼容 API，设置页拉取模型，对话页 SSE 流式输出。")
     _bullet(document, "商业级兜底：像素图标、桌面快捷方式、全局异常弹窗与完整日志。")
 
     # 2 运行环境
@@ -515,7 +530,7 @@ def _build_manual(target: Path) -> None:
     _body(
         document,
         "绿色版不需要安装 Python，解压后直接运行 FMzoz.exe。"
-        "首次启动会在桌面静默创建“FMzoz - 本地AI助手”快捷方式；"
+        "首次启动会在桌面静默创建“FMzoz - 本地AI模型部署工具”快捷方式；"
         "公司电脑若禁止写桌面，创建失败不会影响使用。",
         space_after=8,
     )
@@ -542,9 +557,12 @@ def _build_manual(target: Path) -> None:
         document,
         "搜索框支持本地推荐过滤与全网搜索。全网模式会并发查询 HuggingFace 与 ModelScope，"
         "首次加载 20 条，滚动到底部继续加载；搜索框右侧的“搜索”按钮或回车才会发起请求，"
-        "输入过程中不联网。下载支持断点续传、取消、继续和打开文件夹。",
+        "输入过程中不联网。下载支持断点续传、取消、继续和打开文件夹。"
+        "V2.0.0 在搜索框下方增加“蒸馏 / 量化 / 剪枝 / 全量微调 / LoRA微调 / 指令微调”"
+        "多选标签胶囊：选中后会把 distill、GGUF、pruned、finetune、lora、instruct 等"
+        "英文关键词与用户输入组合成查询参数；结果卡片名称下方用灰色小字显示识别到的中文标签。",
     )
-    _add_picture(document, DOCS / "v1_remote_search.png", "图 2  全网实时搜索")
+    _add_picture(document, DOCS / "v1_tech_tags_search.png", "图 2  全网搜索与技术标签筛选")
 
     _heading(document, "3.3  本地模型库", level=2)
     _body(
@@ -582,29 +600,415 @@ def _build_manual(target: Path) -> None:
         width_cm=12.0,
     )
 
-    _heading(document, "3.6  图标与桌面快捷方式", level=2)
+    _heading(document, "3.6  工具集与文档翻译", level=2)
+    _body(
+        document,
+        "顶部导航“工具集”提供精简模型加载区和工具卡片。文档翻译支持点击、双击或拖拽 "
+        ".txt / .md 文件；软件优先按 UTF-8 读取，兼容 GB18030 与 UTF-16 BOM，"
+        "按每段不超过 1000 字符切分，逐段交给当前模型翻译；界面显示进度，"
+        "完成后弹出“另存为”，默认保存为“原名_translated.txt”。"
+        "未加载模型、文件格式不支持或文件为空时都会给出明确提示。",
+    )
+    _add_picture(document, DOCS / "v1_tools_workbench.png", "图 7  工具集工作台")
+    _add_picture(
+        document,
+        DOCS / "v1_translation_dropzone.png",
+        "图 8  文档翻译拖拽区",
+        width_cm=14.0,
+    )
+
+    _heading(document, "3.7  图标与桌面快捷方式", level=2)
     _body(
         document,
         "软件使用用户绘制的像素风图标，并生成 16–256 像素多尺寸 ICO，"
         "用于主窗口、任务栏、exe 与桌面快捷方式。打包版首次启动会在后台静默创建桌面快捷方式。",
     )
-    _add_picture(document, DOCS / "v1_icon.png", "图 7  像素风应用图标", width_cm=5.0)
+    _add_picture(document, DOCS / "v1_icon.png", "图 9  像素风应用图标", width_cm=5.0)
+
+    _heading(document, "3.8  云端算力（OpenAI 兼容）", level=2)
+    _body(
+        document,
+        "设置页新增云端算力配置：API Base URL、API Key、测试连通性并拉取模型列表。"
+        "API Key 落盘时做 Base64 混淆，不写入日志，也不拼到 URL 中。"
+        "对话页与工具集的“引擎”下拉框可在“本地 GGUF / 云端 API”之间切换；"
+        "云端对话通过 POST /chat/completions 的 SSE 流式返回，逐段更新气泡，"
+        "支持中途停止。401、超时、网络错误都会转换为中文提示，错误信息不包含 Key。",
+    )
+    _body(
+        document,
+        "V2.0.0 在 Base URL 上方增加“服务提供商”下拉框，内置 DeepSeek、"
+        "智谱 AI、月之暗面、MiniMax、阿里云百炼、火山引擎、百度千帆 7 家"
+        "OpenAI 兼容厂商，以及自定义 1 至自定义 5 共 5 个槽位。选择预设厂商时"
+        "自动填入固定 Base URL 并锁定为只读；选择自定义槽位时输入框清空并可编辑，"
+        "各槽位地址分别保存，重启后自动恢复。下拉框下方提供对应厂商控制台链接。",
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_cloud_provider_preset.png",
+        "图 10  服务商预设自动填充并锁定",
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_cloud_provider_custom.png",
+        "图 11  自定义槽位清空并可编辑",
+    )
+    _add_picture(document, DOCS / "v1_cloud_chat.png", "图 12  对话页云端 API 模式")
+
+    _heading(document, "3.9  实验室（Lab / 模拟量化）", level=2)
+    _body(
+        document,
+        "顶部导航在“设置”右侧新增“🧪 实验室”。实验室首页为黑色极客面板，"
+        "提供“⚗️ 模型量化器”入口，并在顶部固定显示黄色警告：实验性功能"
+        "极其消耗 CPU、极易崩溃，请确保有足够硬盘空间。量化器不自动扫描，"
+        "用户点击“扫描本地 FP16/BF16 模型”后，软件递归扫描默认模型目录和"
+        "手动导入目录，识别 safetensors、pth、pt、bin、ckpt 等非 GGUF 文件。"
+        "选中模型后可选择 Q4_K_M、Q5_K_M、Q6_K、Q8_0 和输出目录，点击"
+        "“🚀 开始量化”启动后台 QThread 任务。",
+    )
+    _body(
+        document,
+        "V2.0.0 同时引入 CapabilityManager 硬件能力分级：低配（显存不足 8 GB "
+        "或内存不足 32 GB）锁定为演示模拟模式，顶部显示黄色提示；中配"
+        "（8 GB 显存 + 32 GB 内存起）开放 LoRA/向量微调接口；高配"
+        "（24 GB 显存 + 64 GB 内存起）解锁真实量化、全量微调、剪枝和蒸馏框架。"
+        "低配机器点击量化时，日志会明确记录“已静默降级为模拟模式”，"
+        "不会伪造真实执行结果。真实量化接口已预留 llama-quantize subprocess，"
+        "但当前安装包不携带 C++ 工具链。",
+        color=(0x8A, 0x4B, 0x12),
+    )
+    _body(
+        document,
+        "模拟任务约 10 秒完成，进度条从 0% 走到 100%，绿色滚动日志依次输出"
+        "加载权重、计算缩放因子、矩阵压缩、写 GGUF 文件头等阶段；用户可中止。"
+        "完成后在输出目录真实生成 64 KB 占位文件“模型名-格式.gguf”，"
+        "文件带 GGUF 魔数与 FMZOZ_SIMULATED_QUANTIZATION 标记。"
+        "技术透明度：量化功能目前为架构验证与 UI 模拟。底层真实 C++ "
+        "llama-quantize 集成将在未来的版本中通过打包二进制文件实现。",
+        color=(0x8A, 0x4B, 0x12),
+        bold=True,
+    )
+    _add_picture(document, DOCS / "v1_lab_entry.png", "图 14  实验室入口")
+    _add_picture(
+        document,
+        DOCS / "v1_lab_quantizer.png",
+        "图 15  量化器扫描、模型选择与输出设置",
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_lab_running.png",
+        "图 16  模拟量化滚动日志",
+    )
+
+    _heading(document, "3.10  模型蒸馏（Model Distillation）", level=2)
+    _body(
+        document,
+        "V2.0.0 在实验室入口新增“⚗️ 模型蒸馏”。蒸馏页提供教师模型、"
+        "学生模型、训练数据集目录和输出目录四个选择槽位，并提供标准 KD、"
+        "特征对齐、注意力迁移三种策略。教师模型参数量必须大于学生模型，"
+        "否则显示红字“教师模型参数应大于学生模型，请重新选择。”并禁用"
+        "开始按钮；数据集目录中没有 .jsonl/.txt 时同样拦截。",
+    )
+    _body(
+        document,
+        "低配机器进入 Mock 模式，约 12 秒内滚动输出数据集加载、教师/学生"
+        "初始化、CUDA OOM 降级、Epoch 1/3 到 3/3 的 Loss/Acc/LR 日志，"
+        "最终写出 48 KB 占位文件“学生模型-distilled-策略.gguf”，"
+        "文件带 GGUF 魔数与 FMZOZ_SIMULATED_DISTILLATION 标记。"
+        "高配机器的真实模式预留 Hugging Face transformers + Trainer / "
+        "DeepSpeed / peft 接口；当前明确抛 NotImplementedError，不伪造训练成功。",
+        color=(0x8A, 0x4B, 0x12),
+        bold=True,
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_distill_config.png",
+        "图 17  模型蒸馏四槽位配置",
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_distill_guard.png",
+        "图 18  教师/学生参数防呆",
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_distill_running.png",
+        "图 19  蒸馏终端滚动日志",
+    )
+
+    _heading(document, "3.11  模型剪枝（Model Pruning）", level=2)
+    _body(
+        document,
+        "V2.0.0 在实验室入口新增“✂️ 模型剪枝”。页面提供待剪枝模型、"
+        "剪枝策略（L1 Norm / Magnitude / Random）、0%-90% 稀疏度滑块"
+        "（默认 50%）与输出目录。稀疏度超过 80% 时显示黄色警告："
+        "超过 80% 的稀疏度可能导致模型完全失去回答能力，建议配合后续微调。",
+    )
+    _body(
+        document,
+        "低配机器进入 Mock 模式，约 12 秒按“分析权重分布 → 计算重要性 → "
+        "剪除连接 → 重新打包”输出日志，包括 291 层分析、被移除参数数量与"
+        "精度下降警告，最后生成 48 KB 占位文件“模型名-sparsity-50.gguf”，"
+        "带 GGUF 魔数与 FMZOZ_SIMULATED_PRUNING 标记。高配机器预留 "
+        "Neural Compressor / torch.nn.utils.prune 接口，当前明确抛 "
+        "NotImplementedError，不伪造剪枝结果。",
+        color=(0x8A, 0x4B, 0x12),
+        bold=True,
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_prune_config.png",
+        "图 21  模型剪枝策略与稀疏度滑块",
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_prune_warning.png",
+        "图 22  超过 80% 稀疏度黄色警告",
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_prune_running.png",
+        "图 23  剪枝终端滚动日志",
+    )
+
+    _heading(document, "3.12  全量微调（Full Fine-tuning）", level=2)
+    _body(
+        document,
+        "V2.0.0 在实验室入口新增“🧠 全量微调”。页面提供基础模型、"
+        "训练数据集目录、输出目录、学习率下拉框（默认 2e-5）和训练轮数"
+        "（默认 3）。开始按钮上方固定显示红色警告：全量微调会更新模型"
+        "所有参数，通常需要 80GB 以上显存，普通电脑强行运行会导致内存"
+        "溢出或死机。",
+    )
+    _body(
+        document,
+        "低配机器进入 Mock 模式。终端第一行固定为“正在检测硬件能力...”，"
+        "随后根据显卡显存打印 VRAM insufficient, entering MOCK mode。"
+        "约 14 秒内滚动输出全参数初始化、56GB 显存警告、Epoch 1/3 到"
+        " 3/3 的 Loss/LR、高强度矩阵乘法警告，最后生成 64 KB 占位文件"
+        "“模型名-full-ft.gguf”，带 GGUF 魔数与"
+        "FMZOZ_SIMULATED_FULL_FINETUNE 标记。高配真实模式预留 "
+        "transformers.Trainer + DeepSpeed/FSDP，并明确要求处理 fp16/bf16 "
+        "混合精度；当前明确抛 NotImplementedError，不伪造训练成功。",
+        color=(0x8A, 0x4B, 0x12),
+        bold=True,
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_full_ft_config.png",
+        "图 24  全量微调配置与红色显存警告",
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_full_ft_running.png",
+        "图 25  全量微调 Mock 训练终端",
+    )
+
+    _heading(document, "3.13  向量微调（Embedding Fine-tuning）", level=2)
+    _body(
+        document,
+        "V2.0.0 在实验室入口新增“📐 向量微调”。页面提供基础 Embedding 模型、"
+        "语料库文件夹、输出目录、Batch Size（4/8/16/32，默认 8）和训练轮数"
+        "（默认 3）。界面顶部用绿色文字提示：向量微调不会改变模型的对话能力，"
+        "而是让模型在本地知识库检索时更精准。",
+    )
+    _body(
+        document,
+        "低配机器进入 Mock 模式，约 12 秒模拟文本抽取、三元组/正负样本构建、"
+        "Cosine Similarity Loss 与检索评估；终端输出 Epoch 1/3 到 3/3 的"
+        " Cosine Loss，并生成 64 KB 占位文件“模型名-custom-embedding.bin”，"
+        "带 FMZOZ_SIMULATED_EMBEDDING 标记。中高配真实模式预留 "
+        "sentence-transformers 的 SentenceTransformer + "
+        "MultipleNegativesRankingLoss/CosineSimilarityLoss，当前明确抛 "
+        "NotImplementedError，不伪造训练成功。",
+        color=(0x0B, 0x6B, 0x5F),
+        bold=True,
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_embedding_config.png",
+        "图 26  向量微调配置与绿色知识库引导",
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_embedding_running.png",
+        "图 27  向量微调 Cosine Loss 训练终端",
+    )
+
+    _heading(document, "3.14  指令微调（Instruction Fine-tuning）", level=2)
+    _body(
+        document,
+        "V2.0.0 在实验室入口新增“📝 指令微调”。页面提供基础模型、指令数据集"
+        "文件夹、输出目录、LoRA Rank（8/16/32/64，默认 16）、学习率"
+        "（1e-4 / 2e-5，默认 1e-4）和训练轮数（默认 3）。界面顶部橙色提示："
+        "指令微调能让模型听懂指令，推荐使用 LoRA 模式，仅需 8GB 显存即可尝试。",
+    )
+    _body(
+        document,
+        "低配机器进入 Mock 模式，约 13 秒模拟指令格式化、LoRA 适配器注入、"
+        "可训练参数统计与 CrossEntropy Loss；终端输出 Trainable params: "
+        "21.5M / All params: 7.6B / Trainable%: 0.28，以及 Epoch 1/3 到"
+        " 3/3 的 CrossEntropy Loss，最后生成 64 KB 占位文件"
+        "“模型名-instruct-lora-r16.gguf”，带 FMZOZ_SIMULATED_INSTRUCTION_"
+        "FINETUNE 标记。中高配真实模式预留 transformers.Trainer + peft 的 "
+        "LoraConfig/get_peft_model，当前明确抛 NotImplementedError。",
+        color=(0xB4, 0x53, 0x09),
+        bold=True,
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_instruction_config.png",
+        "图 28  指令微调 LoRA 配置与橙色引导",
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_instruction_running.png",
+        "图 29  指令微调 CrossEntropy 训练终端",
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_lab_entry.png",
+        "图 30  实验室六按钮首页与全生命周期闭环标语",
+    )
+
+    _heading(document, "3.15  真实引擎 DLC（Real Engine DLC）", level=2)
+    _body(
+        document,
+        "由于真实的 AI 训练/量化引擎（PyTorch、CUDA、llama.cpp 等）体积"
+        "高达数 GB，V2.0.0 采用 DLC（扩展包）模式独立分发，预留命名规范"
+        "FMzoz_vX.X.X_win64_engine_DLC.zip。主程序不内置这些重型依赖。",
+    )
+    _body(
+        document,
+        "用户解压 DLC 后，在实验室点击“📂 导入真实引擎 (DLC)”选择文件夹。"
+        "程序校验 llama-quantize.exe 或 python_runtime/，并强制要求合法的"
+        " runtime_manifest.json（version 非空、components 非空），随后把"
+        "绝对路径写入 configs/real_runtime.json。若选择盘符根目录，提示"
+        "“请选择解压后的引擎包文件夹”；若组件或清单缺失，弹窗提示导入失败；"
+        "若记录路径后来被删除，自动清空状态并降级为未导入。硬件达标且 DLC "
+        "就绪时显示绿色“真实引擎已就绪，将执行真实任务”。",
+        color=(0x1F, 0x5F, 0x8B),
+        bold=True,
+    )
+    _body(
+        document,
+        "DLC 就绪后，量化器会调用 DLC 内的 llama-quantize.exe，并通过 Popen "
+        "逐行实时回显真实工具输出。当前版本只接通真实 GGUF 量化；其它训练"
+        "模块仍为 Mock/接口骨架，不会伪装成真实训练成功。",
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_runtime_import.png",
+        "图 31  实验室真实引擎 DLC 导入按钮",
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_runtime_ready.png",
+        "图 32  真实引擎 DLC 就绪状态",
+    )
+
+    _heading(document, "3.16  DLC 制作规范（V2.0.0）", level=2)
+    _body(
+        document,
+        "完整规范见 docs/DLC_GUIDE.md。DLC 命名规范为 "
+        "FMzoz_vX.X.X_win64_engine_DLC.zip；解压后的文件夹必须包含 "
+        "runtime_manifest.json（version 非空、components 非空），并至少"
+        "包含 llama-quantize.exe 或 python_runtime/ 之一。文档给出标准目录树、"
+        "PowerShell 打包命令、SHA256、许可证与失败排查表。",
+    )
+    _body(
+        document,
+        "仓库提供 scripts/make_dlc_test_pack.py，默认生成 "
+        "dist/FMzoz_v2.0.0_win64_engine_DLC_Test.zip。测试包含假 "
+        "llama-quantize.exe、假 python_runtime 与合法清单，只用于验证导入"
+        "绿字状态，不能执行真实量化或训练。",
+    )
+
+    _heading(document, "3.17  重型训练引擎 DLC（V2.0.0）", level=2)
+    _body(
+        document,
+        "DLC 根目录同时包含 python_env/ 与 trainer_worker.py 时，判定为"
+        "重型训练 DLC。V2.0.0 起兼容 python_env/heavy_worker.py、"
+        "python_env/trainer_worker.py、根目录 heavy_worker.py 等位置；"
+        "worker 完全缺失时自动从主程序复制 trainer_worker.py。"
+        "RuntimeManager 调用 python_env/python.exe -c "
+        "\"import torch; import transformers; print(torch.cuda.is_available())\""
+        " 验证环境，并把 heavy_training / heavy_verified / cuda_available "
+        "写入 real_runtime.json。硬件达标且环境通过时显示“重型训练引擎"
+        "就绪，硬件已达标，可以开始 LoRA 微调”。",
+    )
+    _body(
+        document,
+        "主进程通过 HeavyTrainingRunner 使用 subprocess.Popen 调用 DLC 的 "
+        "python_env/python.exe 与 trainer_worker.py，逐行抓取 stdout/stderr "
+        "并实时写入实验室终端。trainer_worker.py 提供 transformers.Trainer "
+        "+ peft.LoraConfig/get_peft_model 的真实训练代码骨架。完整构建方法"
+        "见 docs/Heavy_DLC_Guide.md：嵌入版 Python、._pth、pip、CUDA wheel、"
+        "依赖安装、打包与排错。",
+        color=(0x1F, 0x5F, 0x8B),
+        bold=True,
+    )
+
+    _heading(document, "3.18  引擎卸载与路径自检（V2.0.0）", level=2)
+    _body(
+        document,
+        "RuntimeManager.unload_engine() 只解除挂载：清除内存状态，把"
+        " real_runtime.json 写成 not_installed，不删除用户的 DLC 文件。"
+        "界面在已安装时显示“⏏️ 卸载引擎”，二次确认后绿色横幅消失、"
+        "导入按钮恢复、硬件不达标时回到黄色演示模式。",
+    )
+    _body(
+        document,
+        "每次启动或进入实验室都会重新校验记录路径。若 DLC 文件夹被移动或"
+        "删除，状态写成 path_missing，顶部显示黄色“检测到之前的真实引擎"
+        "路径已失效，已自动为您卸载。请重新导入 DLC。”该提示会持续到重新"
+        "导入，不会因再次刷新而消失。",
+        color=(0x8A, 0x4B, 0x12),
+        bold=True,
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_runtime_unload.png",
+        "图 33  卸载真实引擎按钮",
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_runtime_unload_confirm.png",
+        "图 34  卸载二次确认弹窗",
+    )
+
+    _heading(document, "3.19  实验室模型扫描进度（V2.0.0）", level=2)
+    _body(
+        document,
+        "进入蒸馏、剪枝、全量微调、向量微调或指令微调页面时，"
+        "LibraryManager.scan_all() 与 QuantizerEngine.scan_models() 改由"
+        "后台 _LabScanWorker(QThread) 执行。页面立即切换，顶部显示"
+        "“正在扫描本地模型，请稍候…”和不定进度条；扫描完成后统一填充"
+        "五组模型下拉框。重复切换页面复用当前扫描，关闭窗口时等待线程"
+        "结束，避免 QThread 残留。",
+        color=(0x1F, 0x5F, 0x8B),
+        bold=True,
+    )
+    _add_picture(
+        document,
+        DOCS / "v1_lab_model_scan.png",
+        "图 35  实验室模型扫描进度条",
+    )
 
     # 4 操作指南
     document.add_page_break()
     _heading(document, "4  操作指南")
     _heading(document, "4.1  解压与首次启动", level=2)
     for text in (
-        "把 FMzoz_v1.0.1_win64_green.zip 完整解压到一个文件夹，不要直接在压缩包里双击。",
-        "双击根目录的 FMzoz.exe。Windows SmartScreen 提示时，点“更多信息 → 仍要运行”。",
-        "首次启动会在桌面创建“FMzoz - 本地AI助手”快捷方式；之后可从桌面启动。",
+        "把 FMzoz_v2.0.0_win64_green.zip 完整解压到一个文件夹，不要直接在压缩包里双击。",
+        "双击根目录的【点击这里启动】FMzoz_Setup.exe。Windows SmartScreen 提示时，点“更多信息 → 仍要运行”。",
+        "首次启动会在桌面创建“FMzoz - 本地AI模型部署工具”快捷方式；之后可从桌面启动。",
         "如果系统缺少 VC++ 运行库，会提示安装；可以点“仍然启动”强行进入，但 AI 推理可能失败。",
     ):
         _bullet(document, text)
     _add_picture(
         document,
         DOCS / "v1_welcome.png",
-        "图 8  首次启动欢迎提示（只显示一次）",
+        "图 36  首次启动欢迎提示（只显示一次）",
         width_cm=15.0,
     )
 
@@ -626,11 +1030,29 @@ def _build_manual(target: Path) -> None:
     ):
         _bullet(document, text)
 
-    _heading(document, "4.4  设置与维护", level=2)
+    _heading(document, "4.4  使用文档翻译", level=2)
+    for text in (
+        "进入“工具集”，在上方选择并加载一个 GGUF 模型。",
+        "点开“📄 文档翻译”，点击/双击拖拽区选择 .txt 或 .md，或直接把文件拖进去。",
+        "点“开始翻译”，软件按 1000 字符分段处理并显示进度；完成后选择保存位置。",
+        "目前只支持纯文本；PDF、DOCX、EXE 等会被拦截并提示先转换为 txt。",
+    ):
+        _bullet(document, text)
+
+    _heading(document, "4.5  设置与维护", level=2)
     for text in (
         "“设置”可修改模型存储路径和下载源；修改后立即生效，无需重启。",
         "“本地模型库”支持打开模型所在文件夹和删除模型；删除前会二次确认。",
         "全部数据在 %LOCALAPPDATA%\\fmzoz；删除该目录可重置设置与日志，不会删除模型。",
+    ):
+        _bullet(document, text)
+
+    _heading(document, "4.6  配置云端 API", level=2)
+    for text in (
+        "打开“设置 → 云端算力配置”，填写 API Base URL 与 API Key。",
+        "点“测试连通性并拉取模型列表”，选择模型后点“保存设置”。",
+        "对话页/工具集把“引擎”切到“云端 API”，即可使用；无需加载本地模型。",
+        "云端模式会把对话消息发送给对应服务商；API Key 仅保存在本机配置中。",
     ):
         _bullet(document, text)
 
@@ -681,7 +1103,7 @@ def _build_manual(target: Path) -> None:
         "src/core：硬件、推荐、下载、模型库、配置、推理、预检。",
         "src/ui：主窗口、对话页、模型库页、设置页、异常弹窗。",
         "scripts：网络自检、图标转换、软著材料生成。",
-        "tests：276 个自动化测试，覆盖核心逻辑与 UI 状态。",
+        "tests：470 个自动化测试，覆盖核心逻辑与 UI 状态。",
     ):
         _bullet(document, text)
 
@@ -691,7 +1113,9 @@ def _build_manual(target: Path) -> None:
         document,
         "FMzoz 源代码采用 Apache License 2.0；第三方组件许可证见 THIRD_PARTY_NOTICES.md。"
         "模型版权归原作者所有，生成内容由模型产生，请自行判断其准确性。"
-        "本工具不提供任何联网生成式 AI 服务，聊天内容与模型文件均在本机处理。",
+        "本工具默认提供本地模型下载、硬件检测与本地推理；用户也可自行配置"
+        "OpenAI 兼容的云端 API，云端模式下聊天内容会发送到对应服务商。"
+        "模型文件在本地处理，模型版权归原作者所有。",
     )
     _body(
         document,
@@ -701,7 +1125,7 @@ def _build_manual(target: Path) -> None:
         bold=True,
     )
 
-    document.core_properties.title = f"FMzoz 本地AI模型助手 软件说明书 {PRODUCT_VERSION}"
+    document.core_properties.title = f"FMzoz - 本地AI模型部署工具 软件说明书 {PRODUCT_VERSION}"
     document.core_properties.subject = "软件著作权申请材料"
     document.core_properties.author = "FMzoz"
     document.save(target)
@@ -725,7 +1149,7 @@ def main() -> int:
         submit_all,
         source_doc,
         header_text=SOURCE_TITLE,
-        title=f"FMzoz 本地AI模型助手 {SOURCE_VERSION} 源程序（前30页+后30页）",
+        title=f"FMzoz - 本地AI模型部署工具 {SOURCE_VERSION} 源程序（前30页+后30页）",
     )
     print(
         f"source_code.docx: {len(all_files)} 文件, {len(all_lines)} 行, "
@@ -738,7 +1162,7 @@ def main() -> int:
         submit_app,
         app_doc,
         header_text=SOURCE_TITLE,
-        title=f"FMzoz 本地AI模型助手 {SOURCE_VERSION} 应用源程序（前30页+后30页）",
+        title=f"FMzoz - 本地AI模型部署工具 {SOURCE_VERSION} 应用源程序（前30页+后30页）",
     )
     print(
         f"source_code_app.docx: {len(app_files)} 文件, {len(app_lines)} 行, "
@@ -750,7 +1174,7 @@ def main() -> int:
         all_lines,
         full_doc,
         header_text=SOURCE_TITLE,
-        title=f"FMzoz 本地AI模型助手 {SOURCE_VERSION} 完整源程序",
+        title=f"FMzoz - 本地AI模型部署工具 {SOURCE_VERSION} 完整源程序",
     )
     print(f"source_code_full.docx: {len(all_lines)} 行, {len(_pages(all_lines))} 页")
 

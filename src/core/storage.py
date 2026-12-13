@@ -9,7 +9,7 @@ UI 层只消费 StorageDecision，弹窗由 UI 自己负责。
 
 目录布局约定（base_path 为应用数据根目录）::
 
-    推荐（命中非系统盘）:  D:\AI_Base\fmzoz_models\
+    推荐（命中非系统盘）:  D:\FMzozModels\
                              ├── models\    ← 模型文件
                              ├── logs\      ← 运行日志
                              └── configs\   ← 用户配置
@@ -35,6 +35,7 @@ __all__ = [
     "MIN_FREE_GB",
     "MODELS_SUBDIR",
     "REQUIRED_SUBDIRS",
+    "STORAGE_FALLBACK_MESSAGE",
     "PartitionInfo",
     "StorageDecision",
     "StorageManager",
@@ -44,6 +45,10 @@ GB = 1024 ** 3
 MIN_FREE_GB = 50.0
 MODELS_SUBDIR = "fmzoz_models"
 REQUIRED_SUBDIRS: tuple[str, ...] = ("models", "logs", "configs")
+STORAGE_FALLBACK_MESSAGE = (
+    "未检测到其他盘符，模型将保存在 C 盘。"
+    "建议您后续留意 C 盘剩余空间，或在设置中更改路径。"
+)
 
 
 def _to_gb(num_bytes: float) -> float:
@@ -262,11 +267,7 @@ class StorageManager:
             use_non_system_drive=False,
             needs_confirmation=False,
             needs_warning=True,
-            reason=(
-                f"未找到剩余空间大于 {self.min_free_gb:g} GB 的非系统盘"
-                f"（系统盘 {self._system_drive} 不参与推荐），"
-                f"回退到 {base_path}。"
-            ),
+            reason=STORAGE_FALLBACK_MESSAGE,
             recommended_drive=None,
             partitions=tuple(partitions),
         )

@@ -35,6 +35,7 @@ ALLOWED_REQUIREMENTS = {
     "diskcache",           # Apache-2.0（llama_cpp 的 prompt cache）
     "jinja2",              # BSD-3-Clause（chat template）
     "typing-extensions",   # PSF-2.0（llama_cpp 依赖）
+    "pypdf",               # BSD-3-Clause（知识库 PDF 文本提取）
 }
 
 # 明确禁止的 Python 包（强传染性 / 非 LGPL 的 Qt 绑定）
@@ -81,7 +82,7 @@ WEIGHT_SUFFIXES = {
     ".h5", ".tflite", ".msgpack", ".npy", ".npz", ".bin",
 }
 
-SKIP_DIRS = {".venv", "venv", "env", ".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".idea"}
+SKIP_DIRS = {".venv", "venv", "env", ".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".idea", "FMzoz_DLC", "dist", "build"}
 
 IMPORT_RE = re.compile(
     r"^\s*(?:from\s+([A-Za-z_][A-Za-z0-9_.]*)|import\s+([A-Za-z_][A-Za-z0-9_.]*))",
@@ -144,7 +145,7 @@ def test_readme_declares_licenses() -> None:
     assert "LGPL" in readme
     assert "THIRD_PARTY_NOTICES" in readme
     assert "PySide6-Essentials" in readme
-    assert "V1.0.1" in readme
+    assert "V2.0.0" in readme
 
 
 def test_third_party_notices_exists() -> None:

@@ -78,7 +78,7 @@ def _native_message_box(title: str, message: str) -> None:
         pass
 
 
-WINDOW_TITLE = "FMzoz - 本地AI模型助手"
+WINDOW_TITLE = "FMzoz - 本地AI模型部署工具"
 VC_RUNTIME_MESSAGE = (
     "检测到您的系统缺少微软运行库，可能导致无法运行 AI，"
     "请前往网盘下载并安装后再试。"
@@ -201,7 +201,7 @@ def _set_windows_app_id() -> None:
         import ctypes
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-            "FMzoz.LocalAI.1.0"
+            "FMzoz.LocalAIModelDeployTool.1.5"
         )
     except Exception:  # noqa: BLE001 - 非 Windows / 旧系统忽略
         pass
@@ -352,7 +352,7 @@ def main() -> int:
     try:
         from src import __version__ as app_version
     except Exception:  # noqa: BLE001
-        app_version = "1.0.0"
+        app_version = "2.0.0"
 
     app = QApplication(sys.argv)
     app.setApplicationName("FMzoz")

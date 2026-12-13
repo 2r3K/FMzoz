@@ -61,6 +61,7 @@ def test_cpu_only_14gb_7b_is_insufficient() -> None:
     assert report.ram_need_gb > report.ram_available_gb
     assert "CPU-only" in report.backend_note
     assert "内存" in report.reason
+    assert f"{report.ram_need_gb + 2:.1f} GB" in report.buffer_warning
 
 
 def test_4gb_gpu_with_7b_q4_is_tight_not_impossible() -> None:

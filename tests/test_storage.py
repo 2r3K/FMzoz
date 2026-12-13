@@ -114,6 +114,8 @@ def test_falls_back_when_only_system_drive() -> None:
     assert decision.needs_confirmation is False
     assert decision.needs_warning is True
     assert decision.base_path == Path("C:/Users/tester/AppData/Local") / "fmzoz"
+    assert "未检测到其他盘符" in decision.reason
+    assert "极度" not in decision.reason
 
 
 def test_falls_back_when_non_system_drive_too_small() -> None:

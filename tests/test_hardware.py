@@ -231,8 +231,31 @@ def test_to_dict_contains_required_fields() -> None:
         "vram_total_gb",
         "vram_available_gb",
         "has_cuda",
+        "is_integrated_or_virtual",
     ):
         assert key in data
+
+
+@pytest.mark.parametrize(
+    ("name", "vram", "cuda", "vendor", "expected"),
+    [
+        ("VMware SVGA II", 0.0, False, "", True),
+        ("Intel UHD Graphics 630", 0.0, False, "Intel", True),
+        ("Intel Iris Xe Graphics", 1.0, False, "Intel", True),
+        ("NVIDIA GeForce RTX 3050 Ti", 4.0, True, "NVIDIA", False),
+        ("Intel Arc A770", 8.0, True, "Intel", False),
+        ("Small GPU", 1.5, False, "AMD", True),
+        ("", 0.0, False, "", True),
+    ],
+)
+def test_integrated_or_virtual_classification(
+    name: str,
+    vram: float,
+    cuda: bool,
+    vendor: str,
+    expected: bool,
+) -> None:
+    assert hw._looks_integrated_or_virtual(name, vram, cuda, vendor) is expected
 
 
 def test_hardware_module_has_no_gui_dependency() -> None:
