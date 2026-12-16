@@ -253,6 +253,77 @@ def test_invalid_manual_scan_dirs_are_ignored(tmp_path: Path) -> None:
     assert ConfigManager(path).load().manual_scan_dirs == [r"D:\Good"]
 
 
+def test_quantizer_input_dir_is_persisted(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    manager = ConfigManager(path)
+    manager.save(AppConfig(quantizer_input_dir=r"D:\Models\Qwen2.5-7B"))
+
+    loaded = manager.load()
+
+    assert loaded.quantizer_input_dir == r"D:\Models\Qwen2.5-7B"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert raw["quantizer_input_dir"] == r"D:\Models\Qwen2.5-7B"
+
+
+def test_invalid_quantizer_input_dir_is_ignored(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"quantizer_input_dir": 123}), encoding="utf-8"
+    )
+
+    assert ConfigManager(path).load().quantizer_input_dir == ""
+
+
+def test_lab_force_real_defaults_false_and_roundtrips(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "settings.json"
+    manager = ConfigManager(path)
+    assert manager.load().lab_force_real is False
+
+    manager.save(AppConfig(lab_force_real=True))
+
+    assert manager.load().lab_force_real is True
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert raw["lab_force_real"] is True
+
+
+def test_invalid_lab_force_real_falls_back_to_false(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"lab_force_real": "yes"}), encoding="utf-8"
+    )
+
+    assert ConfigManager(path).load().lab_force_real is False
+
+
+def test_lab_emergency_brake_defaults_true_and_roundtrips(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "settings.json"
+    manager = ConfigManager(path)
+    assert manager.load().lab_emergency_brake is True
+
+    manager.save(AppConfig(lab_emergency_brake=False))
+
+    assert manager.load().lab_emergency_brake is False
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert raw["lab_emergency_brake"] is False
+
+
+def test_invalid_lab_emergency_brake_falls_back_to_true(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"lab_emergency_brake": "off"}), encoding="utf-8"
+    )
+
+    assert ConfigManager(path).load().lab_emergency_brake is True
+
+
 def test_cloud_provider_presets_have_expected_urls() -> None:
     expected = {
         "deepseek": "https://api.deepseek.com/v1",

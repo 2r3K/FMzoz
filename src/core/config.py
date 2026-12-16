@@ -149,6 +149,12 @@ class AppConfig:
     download_source: str = DOWNLOAD_SOURCE_HF_MIRROR
     # 用户手动导入的模型目录（与默认下载目录相互独立，不移动原文件）。
     manual_scan_dirs: list[str] = field(default_factory=list)
+    # 实验室量化页最近一次选择的输入目录（不会扫描其它磁盘根目录）。
+    quantizer_input_dir: str = ""
+    # 关闭实验室 Mock：硬件不足时也尝试真实执行（会先弹窗确认）。
+    lab_force_real: bool = False
+    # 实验室真实子进程长时间无输出时自动安全中断，防止卡死。
+    lab_emergency_brake: bool = True
     # 首次启动欢迎提示只显示一次。
     first_run_tip_shown: bool = False
     # 对话角色人设：default / doctor / firefighter / lawyer / custom。
@@ -225,6 +231,24 @@ class ConfigManager:
                     continue
                 seen_dirs.add(key)
                 manual_scan_dirs.append(value)
+
+        raw_quantizer_input = data.get("quantizer_input_dir", "")
+        quantizer_input_dir = (
+            raw_quantizer_input.strip()
+            if isinstance(raw_quantizer_input, str)
+            else ""
+        )
+
+        raw_force_real = data.get("lab_force_real", False)
+        lab_force_real = (
+            raw_force_real if isinstance(raw_force_real, bool) else False
+        )
+        raw_emergency_brake = data.get("lab_emergency_brake", True)
+        lab_emergency_brake = (
+            raw_emergency_brake
+            if isinstance(raw_emergency_brake, bool)
+            else True
+        )
 
         raw_source = data.get("download_source")
         source = (
@@ -342,6 +366,9 @@ class ConfigManager:
             use_mirror=use_mirror,
             download_source=source,
             manual_scan_dirs=manual_scan_dirs,
+            quantizer_input_dir=quantizer_input_dir,
+            lab_force_real=lab_force_real,
+            lab_emergency_brake=lab_emergency_brake,
             first_run_tip_shown=first_run_tip_shown,
             persona_key=persona_key,
             custom_persona_prompt=custom_persona_prompt,

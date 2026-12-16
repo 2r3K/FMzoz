@@ -1,4 +1,4 @@
-"""V2.0.0 DLC 引擎导入、校验、持久化与路径丢失测试。"""
+"""V2.1.0 DLC 引擎导入、校验、持久化与路径丢失测试。"""
 
 from __future__ import annotations
 
@@ -6,7 +6,11 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
+from src.core.quantizer import MODE_REAL, QuantizerEngine
 from src.core.runtime_manager import (
+    DLC_TYPE_ALL_IN_ONE,
     QUANTIZE_NAME,
     RuntimeManager,
     validate_engine_dir,
@@ -21,7 +25,7 @@ def _manager(tmp_path: Path) -> RuntimeManager:
 
 DEFAULT_MANIFEST = {
     "name": "FMzoz Engine DLC",
-    "version": "2.0.0-test",
+    "version": "2.1.0-test",
     "components": ["llama.cpp", "python_runtime"],
 }
 
@@ -70,7 +74,7 @@ def test_import_engine_dir_persists_absolute_path(
         tmp_path,
         manifest={
             "name": "FMzoz Engine DLC",
-            "version": "2.0.0",
+            "version": "2.1.0",
             "components": ["torch", "llama.cpp"],
         },
     )
@@ -81,13 +85,13 @@ def test_import_engine_dir_persists_absolute_path(
     state = json.loads(manager.state_path.read_text(encoding="utf-8"))
     assert state["status"] == "installed"
     assert Path(state["engine_dir"]) == engine.resolve()
-    assert state["version"] == "2.0.0"
+    assert state["version"] == "2.1.0"
 
     restored = RuntimeManager(state_path=manager.state_path)
     status = restored.detect()
     assert status.installed is True
     assert status.ready is True
-    assert status.version == "2.0.0"
+    assert status.version == "2.1.0"
     assert status.engine_dir == engine.resolve()
     assert status.llama_quantize == (
         engine / QUANTIZE_NAME
@@ -125,6 +129,19 @@ def test_drive_root_is_rejected_with_hint(tmp_path: Path) -> None:
     assert manager.import_engine_dir(root) is False
     assert "请选择解压后的引擎包文件夹" in manager.last_error
     assert not manager.state_path.exists()
+
+
+def test_quantize_tool_under_dlc_bin_is_resolved(tmp_path: Path) -> None:
+    engine = _engine_dir(tmp_path, exe=False)
+    exe = engine / "bin" / QUANTIZE_NAME
+    exe.parent.mkdir()
+    exe.write_bytes(b"MZfake")
+    manager = _manager(tmp_path)
+
+    assert manager.import_engine_dir(engine) is True
+    status = manager.detect()
+    assert status.ready is True
+    assert status.llama_quantize == exe.resolve()
 
 
 def test_deleted_engine_path_resets_state(tmp_path: Path) -> None:
@@ -215,7 +232,7 @@ def test_invalid_manifest_is_rejected(tmp_path: Path) -> None:
 def test_empty_components_are_rejected(tmp_path: Path) -> None:
     engine = _engine_dir(
         tmp_path,
-        manifest={"version": "2.0.0", "components": []},
+        manifest={"version": "2.1.0", "components": []},
     )
     manager = _manager(tmp_path)
 
@@ -362,3 +379,182 @@ def test_heavy_environment_failure_is_recorded(
     assert "环境校验失败" in status.reason
     assert manager.last_heavy_status is not None
     assert manager.last_heavy_status.available is False
+
+
+ALL_IN_ONE_MANIFEST = {
+    "name": "FMzoz All-in-One Test DLC",
+    "version": "2.3.1-test",
+    "type": DLC_TYPE_ALL_IN_ONE,
+    "capabilities": ["quantize", "train"],
+    "components": [
+        "llama-quantize.exe",
+        "llama.cpp",
+        "python_env",
+        "heavy_worker.py",
+        "heavy_task.py",
+    ],
+}
+
+
+def _all_in_one_dir(
+    tmp_path: Path,
+    *,
+    exe: bool = True,
+    heavy: bool = True,
+    worker: bool = True,
+    heavy_task: bool = True,
+) -> Path:
+    engine = _engine_dir(
+        tmp_path,
+        exe=exe,
+        heavy=heavy,
+        manifest=ALL_IN_ONE_MANIFEST,
+    )
+    if worker is False and (engine / "trainer_worker.py").is_file():
+        (engine / "trainer_worker.py").unlink()
+    if heavy_task:
+        (engine / "heavy_task.py").write_text(
+            "print('tasks')\n", encoding="utf-8"
+        )
+    return engine
+
+
+def test_all_in_one_dlc_is_recognized_for_quantize_and_training(
+    tmp_path: Path,
+) -> None:
+    def fake_runner(command, **kwargs):
+        return SimpleNamespace(
+            returncode=0, stdout="True\n", stderr=""
+        )
+
+    engine = _all_in_one_dir(tmp_path)
+    manager = RuntimeManager(
+        state_path=tmp_path / "configs" / "real_runtime.json",
+        subprocess_runner=fake_runner,
+    )
+    assert manager.import_engine_dir(engine) is True
+
+    status = manager.detect()
+    assert status.installed is True
+    assert status.ready is True
+    assert status.all_in_one is True
+    assert status.dlc_type == DLC_TYPE_ALL_IN_ONE
+    assert "quantize" in status.capabilities
+    assert "train" in status.capabilities
+    assert status.llama_quantize == engine / QUANTIZE_NAME
+    assert status.heavy_training is True
+    assert status.heavy_verified is True
+    assert status.python_env == engine / "python_env"
+    assert status.trainer_worker == engine / "trainer_worker.py"
+    assert manager.llama_quantize_path() == engine / QUANTIZE_NAME
+    assert (
+        QuantizerEngine().resolve_llama_quantize(dlc_path=engine)
+        == engine / QUANTIZE_NAME
+    )
+
+    state = json.loads(manager.state_path.read_text(encoding="utf-8"))
+    assert state["type"] == DLC_TYPE_ALL_IN_ONE
+    assert state["all_in_one"] is True
+    assert "quantize" in state["capabilities"]
+    assert "heavy_task.py" in state["components"]
+
+
+def test_all_in_one_can_be_marked_by_capabilities_without_type(
+    tmp_path: Path,
+) -> None:
+    manifest = dict(ALL_IN_ONE_MANIFEST)
+    manifest.pop("type")
+    engine = _engine_dir(
+        tmp_path,
+        heavy=True,
+        manifest=manifest,
+    )
+    (engine / "heavy_task.py").write_text(
+        "print('tasks')\n", encoding="utf-8"
+    )
+    manager = RuntimeManager(
+        state_path=tmp_path / "configs" / "real_runtime.json",
+        subprocess_runner=lambda command, **kwargs: SimpleNamespace(
+            returncode=0, stdout="True\n", stderr=""
+        ),
+    )
+    assert manager.import_engine_dir(engine) is True
+
+    status = manager.detect()
+    assert status.all_in_one is True
+    assert status.llama_quantize == engine / QUANTIZE_NAME
+    assert status.heavy_training is True
+
+
+def test_imported_all_in_one_dlc_runs_quantizer_real_mode(
+    tmp_path: Path,
+) -> None:
+    def fake_runner(command, **kwargs):
+        return SimpleNamespace(
+            returncode=0, stdout="True\n", stderr=""
+        )
+
+    engine = _all_in_one_dir(tmp_path)
+    manager = RuntimeManager(
+        state_path=tmp_path / "configs" / "real_runtime.json",
+        subprocess_runner=fake_runner,
+    )
+    assert manager.import_engine_dir(engine) is True
+    status = manager.detect()
+    assert status.llama_quantize == engine / QUANTIZE_NAME
+
+    source = tmp_path / "model-f16.gguf"
+    source.write_bytes(b"GGUF-f16")
+    output_dir = tmp_path / "quantized"
+
+    def quant_runner(command, **kwargs):
+        Path(command[2]).parent.mkdir(parents=True, exist_ok=True)
+        Path(command[2]).write_bytes(b"GGUF" + b"\x00" * 4092)
+        return SimpleNamespace(
+            returncode=0,
+            stdout="llama_model_quantize: done",
+            stderr="",
+        )
+
+    quantizer = QuantizerEngine(
+        duration_seconds=0.0,
+        llama_quantize_path=status.llama_quantize,
+        subprocess_runner=quant_runner,
+    )
+    result = quantizer.start_quantization(
+        source,
+        output_dir,
+        "q4_k_m",
+        mode=MODE_REAL,
+    )
+
+    assert result == output_dir / "model-f16-Q4_K_M.gguf"
+    assert result.read_bytes().startswith(b"GGUF")
+
+
+@pytest.mark.parametrize(
+    "missing,expected",
+    [
+        ("quantize", "llama-quantize.exe"),
+        ("python_env", "python_env/python.exe"),
+        ("worker", "heavy_worker.py"),
+        ("heavy_task", "heavy_task.py"),
+    ],
+)
+def test_all_in_one_missing_component_is_rejected(
+    tmp_path: Path,
+    missing: str,
+    expected: str,
+) -> None:
+    engine = _all_in_one_dir(
+        tmp_path,
+        exe=missing != "quantize",
+        heavy=missing != "python_env",
+        worker=missing != "worker",
+        heavy_task=missing != "heavy_task",
+    )
+    manager = _manager(tmp_path)
+
+    assert manager.import_engine_dir(engine) is False
+    assert "全能 DLC 缺少核心组件" in manager.last_error
+    assert expected in manager.last_error

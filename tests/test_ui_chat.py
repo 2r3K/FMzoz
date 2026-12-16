@@ -22,6 +22,7 @@ from src.core.hardware import HardwareInfo  # noqa: E402
 from src.core.library import LocalModelManager  # noqa: E402
 from src.ui.main_window import MainWindow  # noqa: E402
 import src.ui.widgets.chat_panel as chat_panel_module  # noqa: E402
+from tests.weight_helpers import write_fake_weight  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -118,10 +119,7 @@ class FakeEngine:
 
 def _write_model(root: Path, name: str = "Qwen2.5-1.5B-Instruct-Q4_K_M") -> Path:
     folder = root / name
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / "qwen.gguf"
-    path.write_bytes(b"x" * 1024)
-    return path
+    return write_fake_weight(folder / "qwen.gguf", 1024)
 
 
 class SlowManager(LocalModelManager):
@@ -172,6 +170,10 @@ def _open_chat(app: QApplication, window: MainWindow):
 
 def test_nav_opens_chat_and_lists_models(app: QApplication, tmp_path: Path) -> None:
     window, root = _window(tmp_path)
+    (root / "corrupt.gguf").write_bytes(b"not-gguf")
+    write_fake_weight(
+        root / "llama.cpp" / "ggml-vocab-qwen2.gguf", 1024
+    )
 
     window.nav_chat.click()
     _wait(app, lambda: not window.chat_panel.is_scanning_models)

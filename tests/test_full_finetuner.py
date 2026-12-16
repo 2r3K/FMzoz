@@ -1,4 +1,4 @@
-"""V2.0.0 全量微调 Mock 任务、参数防呆与真实接口预留测试。"""
+"""V2.1.0 全量微调 Mock 任务、参数防呆与真实接口预留测试。"""
 
 from __future__ import annotations
 
@@ -120,9 +120,7 @@ def test_epochs_and_learning_rate_are_reflected_in_logs(
     assert "Epoch 2/2 | Loss: 0.842 | LR: 5e-5" in joined
 
 
-def test_real_mode_raises_not_implemented_with_training_stack(
-    tmp_path: Path,
-) -> None:
+def test_real_mode_without_heavy_dlc_is_reported(tmp_path: Path) -> None:
     model = _write(tmp_path / "model.gguf")
     job = FullFineTuningJob(
         base_model_path=str(model),
@@ -134,13 +132,8 @@ def test_real_mode_raises_not_implemented_with_training_stack(
         duration_seconds=0.0,
     )
 
-    with pytest.raises(NotImplementedError) as caught:
+    with pytest.raises(FullFineTuneError, match="未找到重型训练 DLC"):
         job.run()
-    message = str(caught.value)
-    assert "transformers.Trainer" in message
-    assert "DeepSpeed" in message
-    assert "fp16" in message and "bf16" in message
-    assert "未来版本" in message
     assert not list((tmp_path / "out").glob("*.gguf"))
 
 

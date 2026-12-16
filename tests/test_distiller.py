@@ -1,4 +1,4 @@
-"""V2.0.0 模型蒸馏 Mock 任务与参数防呆测试。"""
+"""V2.1.0 模型蒸馏 Mock 任务与参数防呆测试。"""
 
 from __future__ import annotations
 
@@ -102,7 +102,7 @@ def test_mock_distillation_logs_and_writes_gguf(tmp_path: Path) -> None:
     assert "Distillation complete" in joined
 
 
-def test_real_mode_raises_not_implemented(tmp_path: Path) -> None:
+def test_real_mode_without_heavy_dlc_is_reported(tmp_path: Path) -> None:
     teacher_path, student_path = _models(tmp_path)
     job = DistillationJob(
         teacher_model_path=str(teacher_path),
@@ -114,7 +114,7 @@ def test_real_mode_raises_not_implemented(tmp_path: Path) -> None:
         duration_seconds=0.0,
     )
 
-    with pytest.raises(NotImplementedError, match="transformers"):
+    with pytest.raises(DistillationError, match="未找到重型训练 DLC"):
         job.run()
 
 

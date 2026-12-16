@@ -1,4 +1,4 @@
-"""V2.0.0 实验室模型蒸馏 UI、防呆与日志流测试。"""
+"""V2.1.0 实验室模型蒸馏 UI、防呆与日志流测试。"""
 
 from __future__ import annotations
 
@@ -152,7 +152,7 @@ def test_mock_distillation_streams_logs_and_writes_file(
     panel.close()
 
 
-def test_high_tier_real_distillation_reports_not_implemented(
+def test_high_tier_without_heavy_dlc_keeps_mock_distillation(
     app: QApplication, tmp_path: Path
 ) -> None:
     panel, teacher, student, dataset, output = _setup(
@@ -175,14 +175,20 @@ def test_high_tier_real_distillation_reports_not_implemented(
     app.processEvents()
 
     panel.distill_start_button.click()
-    _wait(app, lambda: panel._distill_worker is None)
+    _wait(
+        app,
+        lambda: panel.distill_last_output is not None
+        and panel._distill_worker is None,
+    )
 
-    assert panel.distill_last_output is None
+    result = panel.distill_last_output
+    assert result is not None
+    assert result.is_file()
+    assert result.suffix == ".gguf"
     log = panel.distill_log_edit.toPlainText()
-    assert "transformers" in log
-    assert "未来版本" in log
-    assert panel.distill_success_label.isHidden() is False
-    assert "失败" in panel.distill_success_label.text()
+    assert "CUDA Out of Memory detected" in log
+    assert "Distillation complete" in log
+    assert "失败" not in panel.distill_success_label.text()
     panel.close()
 
 

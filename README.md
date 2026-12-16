@@ -1,6 +1,6 @@
 # FMzoz - 本地AI模型部署工具
 
-**当前版本：V2.0.0（正式版）**
+**当前版本：V2.3.2（正式版）**
 
 **本项目源代码采用 [Apache License 2.0](LICENSE) 许可。**
 
@@ -9,10 +9,18 @@
 
 > 第一次使用请先看 **[用户使用手册（User_Guide.md）](docs/User_Guide.md)**。
 >
-> 当前进度：**V2.0.0 正式版**。双引擎（本地 GGUF + 云端 API）、六大实验室模块
+> 当前进度：**V2.3.2 正式版**。双引擎（本地 GGUF + 云端 API）、六大实验室模块
 > （量化 / 蒸馏 / 剪枝 / 全量微调 / 向量微调 / 指令微调）、DLC 扩展机制、
-> 真实引擎导入/卸载与路径自检、后台模型扫描进度均已完成。主程序保持
-> 绿色免安装，本地能力优先，数据默认不出机。
+> 真实引擎导入/卸载与路径自检、后台模型扫描进度均已完成。
+> V2.3.2 新增 **实验室紧急卡死制动**：真实量化/训练子进程超过 120 秒没有任何
+> 输出时，在终端警告并自动安全中断（先 terminate，再等待/强制 kill），
+> 防止电脑假死；设置页可关闭该制动。V2.3.1 新增 **All-in-One 全能 DLC**：
+> 一个 DLC 同时包含真实量化工具链与
+> 五类真实训练组件（指令/LoRA、蒸馏、剪枝、全量微调、向量微调），
+> RuntimeManager 通过 manifest 的 `type` / `capabilities` 识别并在 UI 显示
+> 完整组件清单；原有两个独立 DLC 可由全能 DLC 取代。
+> V2.3.0 已把蒸馏、剪枝、全量微调、向量微调接入重型训练 DLC 的真实子进程执行。
+> 主程序保持绿色免安装，本地能力优先，数据默认不出机。
 
 ## 界面预览
 
@@ -54,6 +62,30 @@
 
 ![实验室模型扫描进度](docs/v1_lab_model_scan.png)
 
+![DLC 组件清单](docs/v2_dlc_components.png)
+
+![真实量化日志输出](docs/v2_real_quantize_logs.png)
+
+![强制真实模式设置开关](docs/v2_settings_force_real.png)
+
+![强制真实模式黄色横幅](docs/v2_force_real_banner.png)
+
+![低配强制真实量化日志](docs/v2_real_quantize_force_logs.png)
+
+![指令微调低配确认框](docs/v2_instruction_force_confirm.png)
+
+![真实指令微调终端日志](docs/v2_instruction_real_logs.png)
+
+![V2.3.0 蒸馏低配确认框](docs/v230_distill_force_confirm.png)
+
+![V2.3.0 真实蒸馏终端日志](docs/v230_distill_real_logs.png)
+
+![V2.3.0 真实剪枝终端日志](docs/v230_prune_real_logs.png)
+
+![V2.3.0 真实全量微调终端日志](docs/v230_full_real_logs.png)
+
+![V2.3.0 真实向量微调终端日志](docs/v230_embedding_real_logs.png)
+
 ## 核心功能
 
 - **硬件检测与智能推荐**：读取 CPU、内存、NVIDIA 显卡/显存和存储路径，按“全显存 / 混合 / CPU / 放不下”推荐模型。
@@ -62,12 +94,12 @@
 - **技术标签筛选**：全网搜索/智能匹配支持“蒸馏、量化、剪枝、全量微调、LoRA微调、指令微调”多选，自动映射为 distill、GGUF、pruned、finetune、lora、instruct 等英文关键词组合查询；结果卡片会显示识别出的中文技术标签。
 - **工具集工作台**：顶部导航新增“工具集”，提供精简模型加载区；首个工具“📄 文档翻译”支持点击/双击/拖拽 .txt/.md，按 1000 字符分段调用本地模型翻译，显示进度并另存为 `_translated.txt`。
 - **云端算力**：设置页可选择 DeepSeek、智谱 AI、Kimi、MiniMax、通义千问、火山引擎、百度千帆等 7 家预设厂商，也可使用 5 个自定义槽位；Base URL 自动填充并锁定，自定义地址按槽位独立保存。配置 API Key 后可测试并拉取模型列表；对话页和工具集可切换“本地 GGUF / 云端 API”，云端对话走 SSE 流式输出，支持中途停止。
-- **实验室（Lab）**：导航栏新增“🧪 实验室”，内含极客风“⚗️ 模型量化器”；手动扫描本地 safetensors/pth/pt/bin/ckpt 模型，选择 Q4_K_M/Q5_K_M/Q6_K/Q8_0 与输出目录，通过 QThread 播放 10 秒模拟进度和滚动日志，并真实写出 64 KB 占位 GGUF 文件。新增 `CapabilityManager`：低配（4 GB 显存 + 16 GB 内存）强制演示模式，中配开放 LoRA/向量微调接口，高配触发真实量化/全量微调框架；真实 llama-quantize 工具链接口已预留但未随包分发。
+- **实验室（Lab）**：导航栏新增“🧪 实验室”，内含极客风“⚗️ 模型量化器”；手动扫描本地 safetensors/pth/pt/bin/ckpt 模型，选择 Q4_K_M/Q5_K_M/Q6_K/Q8_0 与输出目录。真实模式调用 DLC 内的 `llama-quantize.exe`，用 `subprocess.Popen` 流式读取日志、支持中止并校验输出文件；未导入含量化工具的 DLC 时明确报错或使用带标记的 Mock。新增 `CapabilityManager`：低配（4 GB 显存 + 16 GB 内存）强制演示模式，中配开放 LoRA/向量微调接口，高配触发真实量化/全量微调框架。
 - **模型蒸馏（Model Distillation）**：实验室新增“⚗️ 模型蒸馏”，选择教师/学生模型、训练数据集（.jsonl/.txt）、输出目录与蒸馏策略（标准 KD / 特征对齐 / 注意力迁移）；教师参数小于学生时红字拦截。Mock 模式约 12 秒滚动输出 Loss/Epoch/LR/Acc 日志并生成 48 KB 占位 GGUF；高配真实模式预留 transformers + Trainer / DeepSpeed / peft 接口，当前明确报未实现。
 - **模型剪枝（Model Pruning）**：实验室新增“✂️ 模型剪枝”，选择 GGUF/Safetensors 模型、剪枝策略（L1 Norm / Magnitude / Random）与 0–90% 稀疏度滑块；超过 80% 显示黄色警告。Mock 模式约 12 秒输出 291 层分析、参数移除数量、精度下降警告与重新打包日志，生成 `模型名-sparsity-50.gguf` 占位文件；高配真实模式预留 Neural Compressor / torch.nn.utils.prune 接口。
 - **全量微调（Full Fine-tuning）**：实验室新增“🧠 全量微调”，选择基础模型、训练数据集、输出目录、学习率（默认 2e-5）与训练轮数（默认 3）；按钮上方固定红色警告：全量微调通常需要 80GB 以上显存，普通电脑强行运行会导致内存溢出或死机。Mock 模式约 14 秒输出全参数初始化、56GB 显存警告、Epoch/Loss/LR 与高强度矩阵乘法日志，生成 64 KB 占位 GGUF；高配真实模式预留 transformers.Trainer + DeepSpeed / fp16 / bf16 接口。
 - **向量微调（Embedding Fine-tuning）**：实验室新增“📐 向量微调”，选择基础 Embedding 模型、语料库文件夹、输出目录、Batch Size（4/8/16/32，默认 8）与训练轮数（默认 3）；绿色引导说明它不会改变对话能力，而是让本地知识库检索更精准。Mock 模式约 12 秒输出文本抽取、三元组构建、Cosine Similarity Loss 与 Recall@10 日志，生成 64 KB 占位 `.bin`；中高配真实模式预留 sentence-transformers + MultipleNegativesRankingLoss 接口。
-- **指令微调（Instruction Fine-tuning）**：实验室新增“📝 指令微调”，选择基础模型、指令数据集、输出目录、LoRA Rank（8/16/32/64，默认 16）、学习率（1e-4 / 2e-5）与训练轮数（默认 3）；橙色引导说明推荐 LoRA、8GB 显存可尝试。Mock 模式约 13 秒输出指令格式化、LoRA 注入、可训练参数、CrossEntropy Loss 日志，生成 64 KB 占位 GGUF；中高配真实模式预留 transformers.Trainer + peft LoraConfig/get_peft_model 接口。实验室首页最终为六个模块：绿、黄、红、紫、青、橙，并展示“大模型全生命周期管理”闭环标语。
+- **指令微调（Instruction Fine-tuning）**：实验室新增“📝 指令微调”，选择基础模型、指令数据集、输出目录、LoRA Rank（8/16/32/64，默认 16）、学习率（1e-4 / 2e-5）与训练轮数（默认 3）。Mock 模式约 13 秒输出指令格式化、LoRA 注入、可训练参数、CrossEntropy Loss 日志，生成 64 KB 占位 GGUF；真实模式选择包含 `config.json` 的 HuggingFace 模型目录，由重型训练 DLC 的 `heavy_worker.py` 使用 transformers + peft + datasets 执行真实 LoRA 训练，逐行输出 loss，支持 4-bit QLoRA 与中止，完成后保存并校验 `adapter_config.json` / `adapter_model.safetensors`。实验室首页最终为六个模块：绿、黄、红、紫、青、橙，并展示“大模型全生命周期管理”闭环标语。
 - **真实引擎 DLC（Real Engine DLC）**：主程序保持 75 MiB 级轻量绿色包，PyTorch / transformers / peft / bitsandbytes / llama.cpp 工具链以 `FMzoz_vX.X.X_win64_engine_DLC.zip` 独立分发。用户解压后，在实验室点击“📂 导入真实引擎 (DLC)”选择文件夹；程序校验 `llama-quantize.exe` 或 `python_runtime/` 后，将绝对路径写入 `configs/real_runtime.json`。硬件达标且引擎就绪时显示绿色“🟢 真实引擎已就绪，将执行真实任务”；未导入时提示先导入 DLC。当前已把真实 GGUF 量化接到 DLC 内的 `llama-quantize.exe`，并逐行实时回显工具输出。
 - **重型训练引擎 DLC**：DLC 根目录包含 `python_env/` 与 `trainer_worker.py` 时，RuntimeManager 会用子进程执行 `python_env/python.exe -c "import torch; import transformers; print(torch.cuda.is_available())"` 验证环境，并记录 `heavy_verified / cuda_available`。硬件达标且环境通过时显示“🟢 重型训练引擎就绪，硬件已达标，可以开始 LoRA 微调”。主程序通过 `subprocess.Popen` 调用 DLC 的训练工作单元，逐行实时回显 stdout/stderr；真实训练代码位于 `src/core/heavy_worker.py` 骨架。
 - **实验室扫描进度**：进入蒸馏/剪枝/全量微调/向量微调/指令微调时，模型库扫描改到后台 `QThread`，顶部显示“正在扫描本地模型，请稍候…”和不定进度条；扫描完成后统一填充所有下拉框，切换页面不再假死。
@@ -217,7 +249,12 @@ FMzoz/
 ├── requirements-build.txt  # 打包依赖（含 PyInstaller 固定版本）
 ├── vendor/                 # 官方预编译 llama-cpp-python CPU wheel（免编译）
 ├── README.md
-├── RELEASE_NOTES_v2.0.0.md # 中英双语 GitHub Release 文案
+├── RELEASE_NOTES_v2.3.2.md # V2.3.2 中英双语 GitHub Release 文案
+├── RELEASE_NOTES_v2.3.1.md # V2.3.1 中英双语 GitHub Release 文案
+├── RELEASE_NOTES_v2.3.0.md # V2.3.0 中英双语 GitHub Release 文案
+├── RELEASE_NOTES_v2.2.0.md # V2.2.0 中英双语 GitHub Release 文案
+├── RELEASE_NOTES_v2.1.1.md # V2.1.1 中英双语 GitHub Release 文案
+├── RELEASE_NOTES_v2.1.0.md # V2.1.0 中英双语 GitHub Release 文案
 ├── LICENSE                 # Apache License 2.0 官方全文
 ├── THIRD_PARTY_NOTICES.md  # 第三方组件与许可证审计
 ├── assets/
@@ -233,56 +270,73 @@ FMzoz/
 │   ├── DLC_GUIDE.md        # 真实引擎 DLC 制作、清单、打包与校验规范
 │   ├── Heavy_DLC_Guide.md  # 重型训练 DLC：Python 嵌入版、CUDA、trainer_worker
 │   ├── Lab_Architecture.md # 实验室能力分级、真实工具链依赖与扩展路径
-│   ├── v1_home.png         # V2.0.0 默认智能推荐
-│   ├── v1_search.png       # V2.0.0 搜索过滤（Code）
-│   ├── v1_download_progress.png # V2.0.0 卡片内大号下载进度
-│   ├── v1_remote_search.png # V2.0.0 全网实时搜索（HF + ModelScope）
-│   ├── v1_remote_loading.png # V2.0.0 居中“正在连接全球模型库...”加载态
-│   ├── v1_remote_load_more.png # V2.0.0 滚动到底部加载更多的底栏动画
-│   ├── v1_remote_loaded.png # V2.0.0 增量加载 25 条后的列表
-│   ├── v1_remote_gguf_select.png # V2.0.0 多 GGUF 版本选择框
+│   ├── v1_home.png         # V2.1.0 默认智能推荐
+│   ├── v1_search.png       # V2.1.0 搜索过滤（Code）
+│   ├── v1_download_progress.png # V2.1.0 卡片内大号下载进度
+│   ├── v1_remote_search.png # V2.1.0 全网实时搜索（HF + ModelScope）
+│   ├── v1_remote_loading.png # V2.1.0 居中“正在连接全球模型库...”加载态
+│   ├── v1_remote_load_more.png # V2.1.0 滚动到底部加载更多的底栏动画
+│   ├── v1_remote_loaded.png # V2.1.0 增量加载 25 条后的列表
+│   ├── v1_remote_gguf_select.png # V2.1.0 多 GGUF 版本选择框
 │   ├── v1_chat_scanning.png # 切到对话页时后台扫描模型 + 中央进度条
 │   ├── v1_library_scanning.png # 切到模型库时后台扫描 + 中央进度条
 │   ├── v1_load_fit_warning.png # 加载前资源不足警告（继续加载/退出加载）
 │   ├── v1_crash_dialog.png # 未捕获异常“中箭”弹窗
 │   ├── v1_icon.png         # 像素风图标预览
-│   ├── v1_integrated_banner.png # V2.0.0 无独立显卡蓝色横幅
-│   ├── v1_remote_risk.png  # V2.0.0 远程模型超限下载拦截
-│   ├── v1_smart_match.png  # V2.0.0 全网智能匹配 30 条结果
-│   ├── v1_tech_tags_search.png # V2.0.0 搜索框下方技术标签胶囊（多选）
-│   ├── v1_tech_tags_result.png # V2.0.0 结果卡片中文技术标签
-│   ├── v1_tools_workbench.png # V2.0.0 工具集工作台
-│   ├── v1_translation_dropzone.png # V2.0.0 文档翻译拖拽区
-│   ├── v1_cloud_settings.png # V2.0.0 云端算力配置
-│   ├── v1_cloud_provider_preset.png # V2.0.0 服务商预设自动填充
-│   ├── v1_cloud_provider_custom.png # V2.0.0 自定义槽位可编辑
-│   ├── v1_cloud_chat.png   # V2.0.0 对话页云端 API 模式
-│   ├── v1_lab_entry.png    # V2.0.0 实验室入口（量化器 + 蒸馏）
-│   ├── v1_lab_quantizer.png # V2.0.0 量化器扫描/选择界面
-│   ├── v1_lab_running.png  # V2.0.0 模拟量化滚动日志
-│   ├── v1_distill_config.png # V2.0.0 蒸馏四槽位配置
-│   ├── v1_distill_guard.png # V2.0.0 教师/学生参数防呆
-│   ├── v1_distill_running.png # V2.0.0 蒸馏终端滚动日志
-│   ├── v1_prune_config.png # V2.0.0 剪枝策略与稀疏度滑块
-│   ├── v1_prune_warning.png # V2.0.0 超过 80% 稀疏度黄色警告
-│   ├── v1_prune_running.png # V2.0.0 剪枝终端滚动日志
-│   ├── v1_full_ft_config.png # V2.0.0 全量微调配置与红色显存警告
-│   ├── v1_full_ft_running.png # V2.0.0 全量微调 Mock 训练终端
-│   ├── v1_embedding_config.png # V2.0.0 向量微调配置与绿色引导
-│   ├── v1_embedding_running.png # V2.0.0 向量微调 Cosine Loss 终端
-│   ├── v1_instruction_config.png # V2.0.0 指令微调 LoRA 配置与橙色引导
-│   ├── v1_instruction_running.png # V2.0.0 指令微调 CrossEntropy 终端
-│   ├── v1_runtime_import.png # V2.0.0 真实引擎 DLC 导入按钮
-│   ├── v1_runtime_ready.png # V2.0.0 真实引擎就绪状态
-│   ├── v1_runtime_unload.png # V2.0.0 卸载引擎按钮
-│   ├── v1_runtime_unload_confirm.png # V2.0.0 卸载二次确认
-│   ├── v1_lab_model_scan.png # V2.0.0 实验室模型扫描进度
-│   ├── v1_persona.png      # V2.0.0 角色人设选择区域
-│   ├── v1_custom_persona.png # V2.0.0 自定义角色弹窗
-│   ├── v1_knowledge_dialog.png # V2.0.0 本地知识库 10 槽位弹窗
-│   ├── v1_knowledge_chat.png # V2.0.0 知识库对话注入效果
-│   ├── v1_brand_window.png # V2.0.0 新窗口标题
-│   ├── v1_brand_shortcut.png # V2.0.0 新桌面快捷方式
+│   ├── v1_integrated_banner.png # V2.1.0 无独立显卡蓝色横幅
+│   ├── v1_remote_risk.png  # V2.1.0 远程模型超限下载拦截
+│   ├── v1_smart_match.png  # V2.1.0 全网智能匹配 30 条结果
+│   ├── v1_tech_tags_search.png # V2.1.0 搜索框下方技术标签胶囊（多选）
+│   ├── v1_tech_tags_result.png # V2.1.0 结果卡片中文技术标签
+│   ├── v1_tools_workbench.png # V2.1.0 工具集工作台
+│   ├── v1_translation_dropzone.png # V2.1.0 文档翻译拖拽区
+│   ├── v1_cloud_settings.png # V2.1.0 云端算力配置
+│   ├── v1_cloud_provider_preset.png # V2.1.0 服务商预设自动填充
+│   ├── v1_cloud_provider_custom.png # V2.1.0 自定义槽位可编辑
+│   ├── v1_cloud_chat.png   # V2.1.0 对话页云端 API 模式
+│   ├── v1_lab_entry.png    # V2.1.0 实验室入口（量化器 + 蒸馏）
+│   ├── v1_lab_quantizer.png # V2.1.0 量化器扫描/选择界面
+│   ├── v1_lab_running.png  # V2.1.0 模拟量化滚动日志
+│   ├── v1_distill_config.png # V2.1.0 蒸馏四槽位配置
+│   ├── v1_distill_guard.png # V2.1.0 教师/学生参数防呆
+│   ├── v1_distill_running.png # V2.1.0 蒸馏终端滚动日志
+│   ├── v1_prune_config.png # V2.1.0 剪枝策略与稀疏度滑块
+│   ├── v1_prune_warning.png # V2.1.0 超过 80% 稀疏度黄色警告
+│   ├── v1_prune_running.png # V2.1.0 剪枝终端滚动日志
+│   ├── v1_full_ft_config.png # V2.1.0 全量微调配置与红色显存警告
+│   ├── v1_full_ft_running.png # V2.1.0 全量微调 Mock 训练终端
+│   ├── v1_embedding_config.png # V2.1.0 向量微调配置与绿色引导
+│   ├── v1_embedding_running.png # V2.1.0 向量微调 Cosine Loss 终端
+│   ├── v1_instruction_config.png # V2.1.0 指令微调 LoRA 配置与橙色引导
+│   ├── v1_instruction_running.png # V2.1.0 指令微调 CrossEntropy 终端
+│   ├── v1_runtime_import.png # V2.1.0 真实引擎 DLC 导入按钮
+│   ├── v1_runtime_ready.png # V2.1.0 真实引擎就绪状态
+│   ├── v1_runtime_unload.png # V2.1.0 卸载引擎按钮
+│   ├── v1_runtime_unload_confirm.png # V2.1.0 卸载二次确认
+│   ├── v1_lab_model_scan.png # V2.1.0 实验室模型扫描进度
+│   ├── v2_dlc_components.png # V2.1.0 DLC 版本与组件清单
+│   ├── v2_real_quantize_logs.png # V2.1.0 真实 llama-quantize 日志
+│   ├── v2_quantizer_input_dropdown.png # 量化页输入目录与模型下拉菜单
+│   ├── v2_settings_force_real.png # V2.1.1 强制真实模式设置开关
+│   ├── v2_force_real_banner.png # V2.1.1 强制真实黄色横幅
+│   ├── v2_real_quantize_force_logs.png # V2.1.1 低配真实量化日志
+│   ├── v2_instruction_force_confirm.png # V2.2.0 真实指令微调低配确认框
+│   ├── v2_instruction_real_logs.png # V2.2.0 真实指令微调终端日志
+│   ├── v230_distill_force_confirm.png # V2.3.0 蒸馏低配确认框
+│   ├── v230_distill_real_logs.png # V2.3.0 真实蒸馏终端日志
+│   ├── v230_prune_real_logs.png # V2.3.0 真实剪枝终端日志
+│   ├── v230_full_real_logs.png # V2.3.0 真实全量微调终端日志
+│   ├── v230_embedding_real_logs.png # V2.3.0 真实向量微调终端日志
+│   ├── v230_distill_error.png # V2.3.0 蒸馏缺少重型 DLC 错误提示
+│   ├── v230_prune_error.png # V2.3.0 剪枝缺少重型 DLC 错误提示
+│   ├── v230_full_error.png # V2.3.0 全量微调缺少重型 DLC 错误提示
+│   ├── v230_embedding_error.png # V2.3.0 向量微调缺少重型 DLC 错误提示
+│   ├── v1_persona.png      # V2.1.0 角色人设选择区域
+│   ├── v1_custom_persona.png # V2.1.0 自定义角色弹窗
+│   ├── v1_knowledge_dialog.png # V2.1.0 本地知识库 10 槽位弹窗
+│   ├── v1_knowledge_chat.png # V2.1.0 知识库对话注入效果
+│   ├── v1_brand_window.png # V2.1.0 新窗口标题
+│   ├── v1_brand_shortcut.png # V2.1.0 新桌面快捷方式
 │   ├── v1_welcome.png      # 首次启动欢迎提示
 │   ├── source_code.docx    # 软著源码：项目全部 .py 前30页+后30页
 │   ├── source_code_app.docx # 仅应用源码前30页+后30页（提交更清爽）
@@ -309,13 +363,14 @@ FMzoz/
 │   │   ├── cloud_engine.py # 云端 OpenAI 兼容 API：SSE 流式输出/模型列表
 │   │   ├── cloud_providers.py # 7 家云厂商预设 + 5 个自定义槽位（纯数据）
 │   │   ├── capability.py   # 实验室硬件三档分级与 can_run 门控
-│   │   ├── quantizer.py    # 实验室 Mock/Real 量化：扫描/进度/工具链预留
-│   │   ├── fine_tuner.py   # 全量/向量/指令微调 Mock + LoRA 接口骨架
+│   │   ├── quantizer.py    # 实验室 Mock/Real 量化：扫描/进度/工具链
+│   │   ├── fine_tuner.py   # 全量/向量/指令微调的 Mock + Real 子进程调度
 │   │   ├── runtime_manager.py # 真实引擎 DLC 导入/校验/重型环境探针
 │   │   ├── heavy_runner.py  # 主进程 Popen 重型训练调度/实时日志
-│   │   ├── heavy_worker.py  # 放入 DLC 的 transformers+peft 训练骨架
-│   │   ├── pruner.py       # 模型剪枝配置与接口骨架
-│   │   ├── distiller.py    # 教师-学生蒸馏配置与接口骨架
+│   │   ├── heavy_task.py    # 四任务公共 DLC 解析/流式执行/产物校验
+│   │   ├── heavy_worker.py  # 放入 DLC 的五类真实训练脚本
+│   │   ├── pruner.py       # 模型剪枝 Mock + 真实 torch prune 调度
+│   │   ├── distiller.py    # 教师-学生蒸馏 Mock + 真实蒸馏调度
 │   │   ├── engine.py       # 本地推理：加载/卸载/流式生成 + 显存自动分层
 │   │   └── config.py       # JSON 设置持久化（纯逻辑，无 GUI 依赖）
 │   └── ui/                 # PySide6 界面
@@ -335,7 +390,7 @@ FMzoz/
 │           ├── persona_dialog.py  # 自定义角色提示词弹窗（全中文按钮）
 │           ├── knowledge_dialog.py # 本地知识库 10 个文件夹槽位
 │           ├── tools_panel.py     # 工具集：精简加载区 + 文档翻译拖拽面板
-│           ├── lab_panel.py       # 实验室：量化/蒸馏/剪枝/全量微调（QThread）
+│           ├── lab_panel.py       # 实验室六模块 UI、QThread、Mock/Real 调度
 │           └── settings_panel.py  # 设置页（路径/下载源/云端服务商/关于）
 └── tests/                  # 测试代码
     ├── __init__.py
@@ -363,15 +418,18 @@ FMzoz/
     ├── test_ui_library.py
     ├── test_config.py
     ├── test_ui_settings.py
-    ├── test_full_finetuner.py      # 全量微调 Mock/Real 与 64 KB 占位 GGUF
+    ├── test_full_finetuner.py      # 全量微调 Mock/缺 DLC/64 KB 占位 GGUF
     ├── test_ui_full_finetune.py    # 红色警告/硬件探测首行/Mock 日志流
-    ├── test_embedding_finetuner.py # 向量微调 Cosine Loss/64 KB 占位 BIN
+    ├── test_embedding_finetuner.py # 向量微调 Cosine Loss/缺 DLC/64 KB BIN
     ├── test_ui_embedding.py        # 绿色引导/Batch Size/Mock 日志流
     ├── test_instruction_finetuner.py # 指令微调 LoRA/CrossEntropy/64 KB GGUF
     ├── test_ui_instruction.py      # 六按钮首页/LoRA 参数/终端日志流
     ├── test_runtime_manager.py     # DLC 导入/校验/路径持久化
     ├── test_ui_runtime.py          # 导入按钮/失败弹窗/重型就绪横幅
     ├── test_heavy_runner.py        # Popen 实时抓取假 worker 输出
+    ├── test_heavy_worker.py        # 五类任务 --help / 缺依赖中文错误
+    ├── test_heavy_four_tasks.py    # 四任务真实子进程流式/取消/失败/参数透传
+    ├── test_ui_four_real.py        # 四页真实模式 UI 集成与低配确认复用
     ├── test_ui_chat.py           # 对话 UI 状态流转（假引擎）
     ├── test_ui_fit_dialog.py     # 加载前警告弹窗按钮
     └── test_license_policy.py
@@ -473,7 +531,7 @@ Gemma-2 / Phi-3.5 / Mistral / Mistral-Nemo / DeepSeek-R1-Distill / CodeGemma / C
 例如 `qwen/Qwen2.5-7B-Instruct-GGUF`）；选魔搭源时 UI 会把该 ID 传给下载器。
 30 个魔搭仓库 ID 已逐个通过 `HubApi.get_model_files()` 验证。
 
-### 搜索与刷新（V2.0.0）
+### 搜索与刷新（V2.1.0）
 
 推荐页标题下方新增搜索栏：
 
@@ -492,7 +550,7 @@ plan = recommender.plan(hardware)              # 默认 5 条智能推荐
 hits = recommender.search("Code", hardware)    # 搜索完整 30 个目录
 ```
 
-### 全网实时搜索（Hugging Face / ModelScope，V2.0.0）
+### 全网实时搜索（Hugging Face / ModelScope，V2.1.0）
 
 内置 30 个模型只是“开箱即用”的起步目录；要搜索任何新模型，把搜索框右侧的
 下拉框切到 **全网搜索**，输入关键词后按回车：
@@ -636,7 +694,7 @@ print(handle.result().primary_file)
 - **不阻塞 GUI**：`download_async()` 返回 `DownloadHandle`（`wait/result/cancel`）；
   回调运行在下载线程，UI 转成 Qt 信号再更新控件。
 
-### 卡片内大号下载进度（V2.0.0）
+### 卡片内大号下载进度（V2.1.0）
 
 下载开始时，当前模型卡片内部会展开一个醒目的深色进度面板：
 
@@ -649,7 +707,7 @@ print(handle.result().primary_file)
 
 ## 软件设置（`src/core/config.py` + `settings_panel.py`）
 
-顶部导航第四项「设置」，包含模型存储路径、下载源、版本与免责声明。
+顶部导航第四项「设置」，包含模型存储路径、下载源、云端配置、实验室强制真实开关、版本与免责声明。
 
 
 
@@ -659,17 +717,19 @@ print(handle.result().primary_file)
 
 - **配置文件**：固定保存在 `%LOCALAPPDATA%\fmzoz\configs\settings.json`
   （不受模型目录影响，避免“配置跟着模型路径跑”的循环依赖），UTF-8 JSON。
-- **字段**：`model_save_path`、`use_mirror`、`download_source`、`manual_scan_dirs`；
+- **字段**：`model_save_path`、`use_mirror`、`download_source`、`manual_scan_dirs`、
+  `quantizer_input_dir`、`lab_force_real`；
   `download_source` 规范值为 `hf-mirror` / `hf-official` / `modelscope`，
   同时兼容旧值 `mirror` / `official` 及 `hf` / `huggingface` / `ms` 等别名；
-  `manual_scan_dirs` 保存用户导入的本地模型目录，与默认下载路径分离。
+  `manual_scan_dirs` 保存用户导入的本地模型目录，与默认下载路径分离；
+  `lab_force_real` 默认 `false`，只接受真正的 JSON 布尔值。
 - **异常兜底**：JSON 损坏、非对象或字段类型不对时自动备份为
   `settings.json.corrupt-<时间戳>` 并重置默认值；UTF-8 BOM 也能正常读取。
 - **路径联动**：保存后主窗口立即重建存储决策（优先使用 `model_save_path`），
   刷新模型库并清空下载器的路径缓存；已下载文件不会自动迁移，UI 会提示。
 - **下载源联动**：保存后通过 `DownloaderFactory` 重建对应适配器（HF ↔ ModelScope），
   同步更新 `HF_ENDPOINT`、hub URL 模板和后续下载端点，无需重启。
-- **关于**：FMzoz V2.0.0、Apache License 2.0，以及红线免责声明：
+- **关于**：FMzoz V2.3.0、Apache License 2.0，以及红线免责声明：
   “本工具默认提供本地模型下载、硬件检测与本地推理，也支持用户自行配置
   OpenAI 兼容的云端 API。模型版权归原作者所有，生成内容由模型产生，
   请自行判断其准确性。”
@@ -685,7 +745,7 @@ print(handle.result().primary_file)
 
 ![模型库扫描进度](docs/v1_library_scanning.png)
 
-V2.0.0 新增「导入本地模型」：选择任意文件夹后递归扫描其所有 `.gguf`，只把路径记入配置，
+V2.1.0 新增「导入本地模型」：选择任意文件夹后递归扫描其所有 `.gguf`，只把路径记入配置，
 **不移动、不复制**用户原文件；导入目录与默认下载目录相互独立。在对话体验中也能直接选择这些模型。
 
 
@@ -695,12 +755,17 @@ V2.0.0 新增「导入本地模型」：选择任意文件夹后递归扫描其�
 
 
 - **扫描**：默认目录来自 `StorageManager.recommend().base_path`；手动导入目录来自配置
-  `manual_scan_dirs`。两者都会递归查找 `*.gguf`（跳过 `.cache` 和隐藏目录）。
+  `manual_scan_dirs`。两者都会递归查找 `*.gguf`（跳过 `.cache` 和隐藏目录），并校验
+  `GGUF` 魔数；词表文件 `ggml-vocab-*.gguf` 与多模态投影器 `mmproj-*.gguf` 不会进入模型列表。
   `_LibraryScanWorker(QThread)` 在后台执行，扫描期间显示中央遮罩、进度条，刷新/导入按钮禁用；
   关闭窗口时会等待扫描线程结束，避免 QThread 被销毁。
+- **磁盘根目录防护**：`D:\` 这样的根目录不能作为导入/扫描目录；旧配置中已保存的根目录
+  会在启动时自动从 `manual_scan_dirs` 移除（只改配置，不删除任何模型文件）。
+- **统一消费链**：对话体验、工具集与实验室的模型下拉框都调用同一个
+  `LocalModelManager.scan_all()` / `QuantizerEngine.scan_models()`，因此自动获得上述过滤。
 - **手动导入 API**：
-  - `manual_scan_dir(path)`：只扫描指定目录，返回模型列表；
-  - `add_manual_dir(path)`：加入导入列表并持久化到 `settings.json`；
+  - `manual_scan_dir(path)`：只扫描指定目录，返回模型列表；根目录会抛 `LibraryError`；
+  - `add_manual_dir(path)`：加入导入列表并持久化到 `settings.json`；根目录会被拒绝；
   - `scan_all()`：默认目录 + 所有导入目录，按绝对路径去重。
 - **名称解析**：优先用模型所在目录名（如 `Qwen2.5-7B-Instruct-Q4_K_M`），
   去掉量化后缀和 `-GGUF`；根目录文件回退到文件名；分片后缀 `-00001-of-00002` 会被去掉。
@@ -929,28 +994,28 @@ dist/FMzoz/
   并检查产物内没有 `QtDesigner.pyd` / `QtNetwork.pyd`；随后删除未使用的
   `opengl32sw.dll`、`Qt6Network.dll` 与 llama_cpp 的 `.lib` 静态库，再统计体积。
 
-本机实测：目录约 **151.58 MiB / 384 个文件**（`FMzoz.exe` 20.21 MiB，
-`【点击这里启动】FMzoz_Setup.exe` 8.07 MiB）。
-与引入本地推理前的 **101.10 MiB** 相比增加约 **47 MiB**，主要来自：
+本机实测：目录约 **154.61 MiB / 403 个文件**（`FMzoz.exe` 20.25 MiB，
+`【点击这里启动】FMzoz_Setup.exe` 约 8.08 MiB）。
+与引入本地推理前的 **101.10 MiB** 相比增加约 **53.5 MiB**，主要来自：
 
 | 新增内容 | 约占 |
 | --- | --- |
 | `llama_cpp` 包 + `llama.dll` / `ggml*.dll` | 8.0 MiB |
 | numpy + numpy.libs（OpenBLAS） | 26.3 MiB |
-| 文档/截图（User Guide、各版本界面截图） | 5.4 MiB |
-| 其它 | 约 2.4 MiB |
+| 文档/截图（User Guide、各版本界面截图） | 8.3 MiB |
+| 其它 | 约 10.9 MiB |
 
 冷启动 1 秒内出界面，无控制台黑框；硬件检测、下载目录识别与打包版本地推理均已验证。
 
 ### 绿色版 zip
 
 ```text
-dist/FMzoz_v2.0.0_win64_green.zip     # 约 75.6 MiB
-dist/FMzoz_v2.0.0_win64_green.zip.sha256
+dist/FMzoz_v2.3.2_win64_green.zip     # 约 78.44 MiB
+dist/FMzoz_v2.3.2_win64_green.zip.sha256
 ```
 
 - 校验文件与 zip 放在同一目录，可用
-  `Get-FileHash .\FMzoz_v2.0.0_win64_green.zip -Algorithm SHA256` 对照；
+  `Get-FileHash .\FMzoz_v2.3.2_win64_green.zip -Algorithm SHA256` 对照；
 - zip 根目录直接是运行文件，`_internal` 内是纯运行环境，**不含 `vendor/` 和任何
   `.whl` / `.tar.gz` 安装包**（`build.py` 会自动检查，发现泄漏即失败）；
 - 根目录双击 `【点击这里启动】FMzoz_Setup.exe`；它会自动在桌面创建
@@ -970,7 +1035,7 @@ dist/FMzoz_v2.0.0_win64_green.zip.sha256
 - `FMZOZ_DESKTOP_DIR` 可重定向桌面目录，便于自动化验收；
 - `build.py` 用 PyInstaller `--onefile --windowed` 单独打包，并复制为根目录中文文件名。
 
-## V2.0.0 商业级包装（图标 / 异常 / 快捷方式）
+## V2.1.0 商业级包装（图标 / 异常 / 快捷方式）
 
 ### 像素风应用图标
 
@@ -1016,16 +1081,295 @@ dist/FMzoz_v2.0.0_win64_green.zip.sha256
 - 权限不足 / 桌面不可写 / PowerShell 失败时直接 `pass`，绝不弹窗、不阻塞启动；
 - 自动化验收可用 `FMZOZ_DESKTOP_DIR` 把桌面重定向到临时目录。
 
-## V2.0.0 正式版
+## V2.3.2 正式版
 
-V2.0.0 是 FMzoz 的首个正式版，整合 1.9 系列的全部能力：
+V2.3.2 增加“实验室紧急卡死制动”，防止真实量化/训练子进程长时间无输出时
+把界面或电脑拖死：
 
+- **设置项**：`AppConfig.lab_emergency_brake = True`（默认开启），持久化到
+  `settings.json`；设置页“实验室设置”内新增
+  **“实验室紧急卡死制动（推荐开启）”** 复选框与完整说明；
+- **保存即时生效**：设置保存后由主窗口立即同步到 `LabPanel` 和量化器，
+  后续真实任务使用新的开关，无需重启；
+- **统一监测**：
+  - 训练/微调通过 `HeavyTrainingRunner` / `heavy_task.py` 执行时，由
+    `src/core/stall_watchdog.py` 后台线程监测；
+  - 量化通过 `QuantizerEngine` 执行时使用同一套监测；
+  - 只记录“最后一次 stdout/stderr 输出的时间”；持续打印日志的长任务
+    不会被误杀，只看 120 秒静默；
+- **触发处理**：
+  1. 终端打印
+     `检测到任务超过 120 秒无输出，正在尝试安全中断…`；
+  2. 先 `terminate()`，等待数秒，仍存活则 `kill()` / 结束进程树；
+  3. 清理监测线程、输出读取线程和进程句柄；
+  4. UI 显示
+     `任务因疑似卡死已被紧急制动中断：检测到任务超过 120 秒无输出`，
+     按钮恢复、worker 清空，不残留僵尸线程；
+- **关闭制动**：不创建监测线程，终端只提示
+  `紧急制动已关闭，任务将等待至自行结束或手动中止`；
+- **低配确认联动**：保留“强行继续 / 取消”确认框；开启制动时额外显示
+  “已开启紧急制动，若任务卡死将自动中断；可在设置中关闭。”；
+- **手工中止**：原有“中止任务”按钮继续有效，并可随时直接终止子进程；
+- **测试**：新增 Mock 子进程持续输出不误杀、静默超时中断、关闭制动、
+  四类训练 Job / 指令 Job 的紧急制动错误、量化器真实模式、设置持久化与
+  即时生效、UI 状态恢复、低配确认框提示等测试；全套 **571 个测试通过**。
+
+![设置页紧急卡死制动开关](docs/v232_settings_emergency_brake.png)
+
+![紧急制动终端提示](docs/v232_emergency_brake_logs.png)
+
+## V2.3.1 正式版
+
+V2.3.1 将原来的“重型训练 DLC + 量化 DLC”合并为一个 **All-in-One 全能 DLC**，
+解决主程序一次只能挂载一个 DLC 的问题：
+
+- **全能目录**：`FMzoz_DLC_AllInOne_V2.3.1`，以 V2.3.0 重型训练 DLC 为基底，
+  合并 `llama-quantize.exe`、全部 `ggml*.dll` / `llama*.dll` / `libomp.dll` /
+  `mtmd.dll`，并补齐 `python_env/`、`heavy_worker.py`、`heavy_task.py`；
+- **manifest 识别**：`type: "all_in_one"` + `capabilities:
+  ["quantize", "train", ...]`；RuntimeManager 也能通过
+  `capabilities` 同时含 `quantize` 和 `train` 识别；
+- **完整性校验**：全能 DLC 缺 `llama-quantize.exe`、`python_env/python.exe`、
+  `heavy_worker.py` 或 `heavy_task.py` 任一组件时，导入直接报
+  “全能 DLC 缺少核心组件：…”，不回退 Mock；
+- **UI**：导入后显示“类型：全能 DLC（All-in-One：训练 + 量化）”、
+  `组件：llama-quantize.exe、llama.cpp、python_env、heavy_worker.py、heavy_task.py ...`，
+  横幅显示“全能 DLC 就绪”，徽章显示 `ALL-IN-ONE · TIER ...`；
+- **量化路径**：量化器从已导入全能 DLC 自动解析根目录的
+  `llama-quantize.exe`，沿用根目录 / `bin/` / `llama.cpp/` 等既有搜索路径；
+- **训练路径**：五个训练/微调任务继续通过 `python_env\python.exe heavy_worker.py`
+  执行；
+- **打包**：生成 `FMzoz_DLC_AllInOne_win64.zip`，解压后导入
+  `FMzoz_DLC_AllInOne_V2.3.1` 目录；全能 DLC 体积较大，不随主程序分发；
+- **旧包关系**：原 `FMzoz_DLC_Heavy_green` 与 `FMzoz_DLC_Quantize` 可由全能
+  DLC 取代；旧的 `FMzoz_DLC_Heavy_green.zip` 不再作为 V2.3.1 交付物；
+- **验证**：用全能 DLC 实际导入后，确认：
+  - `llama_quantize` 解析到全能根目录的 `llama-quantize.exe`；
+  - 用该 exe 真实执行 Q4_K_M 量化，输出 986,046,048 字节 GGUF；
+  - 用 `python_env\python.exe heavy_worker.py` 真实执行指令/LoRA 训练，
+    产出 `adapter_config.json`、`adapter_model.safetensors`；
+  - 新增 RuntimeManager/UI/指令微调集成测试与缺组件测试。
+- 压缩包 `FMzoz_DLC_AllInOne_win64.zip`：**2,811,178,375 字节
+  （2,680.95 MiB / 2.62 GiB）**，SHA256
+  `3ED0638125F740EEB642A47009850F401841E8911F46D0E334E4618CDF6E154A`；
+- 解压目录 `FMzoz_DLC_AllInOne_V2.3.1` 共 **41,573 个文件**，
+  **5.23 GiB（5,619,396,288 字节）**；它不随主程序绿色包分发。
+- 主程序版本号：**2.3.1**。
+
+## V2.3.0 正式版
+
+V2.3.0 把蒸馏、剪枝、全量微调和向量微调从 Mock/接口骨架推进到真实执行链路：
+
+- **统一真实任务分支**：`src/core/heavy_worker.py` 支持
+  `--task distill|prune|full_finetune|embedding` 以及原有
+  `instruction|lora`；五个任务共用 DLC 的 `python_env\python.exe` 和
+  `subprocess.Popen` 流式输出，训练产物统一校验；
+- **真实蒸馏**：加载教师/学生 HuggingFace 模型，教师前向使用
+  `torch.no_grad()` 生成软标签，学生使用 KL 散度 + 交叉熵训练；支持
+  `standard_kd`、`feature_alignment`（隐藏层投影 + MSE）与
+  `attention_transfer`（eager 注意力图 + MSE）；校验教师参数量大于学生、
+  词表一致，并保存 distill 后的学生模型与 tokenizer；
+- **真实剪枝**：使用 `torch.nn.utils.prune` 对全部 `torch.nn.Linear` 线性层
+  做 L1/magnitude/random 剪枝，调用 `prune.remove` 固化掩码，输出剪除参数数
+  与实际稀疏度并保存模型；未安装可选 `neural-compressor` 时明确提示当前
+  使用 PyTorch 剪枝后端，而不是报假成功；
+- **真实全量微调**：全部参数 `requires_grad=True`，由
+  `transformers.Trainer` 训练；CUDA 可用时按 `--precision auto|fp16|bf16`
+  选择精度；OOM 时给出中文建议（降低 batch、改用 LoRA/QLoRA 或更小模型）；
+- **真实向量微调**：`sentence-transformers` 从 `.jsonl`/`.json`/`.txt`
+  构建正样本对/三元组，支持 `MultipleNegativesRankingLoss` 与
+  `CosineSimilarityLoss`，保存包含 `modules.json`、配置和权重的可加载目录；
+- **Job 层真实路由**：`DistillationJob` / `PruningJob` /
+  `FullFineTuningJob` / `EmbeddingFineTuningJob` 在 `mode=real` 或
+  `force_real=True` 时调用 `heavy_worker.py`；缺 DLC、python_env、
+  heavy_worker.py、依赖或产物时输出中文错误，绝不回退 Mock；
+- **UI 参数补齐**：
+  - 蒸馏：教师模型、学生模型、数据集、输出目录、策略（标准 KD / 特征对齐 /
+    注意力迁移），新增教师/学生目录选择按钮；
+  - 剪枝：模型目录、剪枝方法、稀疏度滑块、输出目录，新增真实模型目录选择；
+  - 全量微调：模型目录、数据集、输出目录、学习率、轮数、精度与目录选择；
+  - 向量微调：基础 Embedding 模型、语料库、输出目录、Batch Size（4/8/16/32）、
+    轮数与目录选择；
+- **低配确认复用**：真实模式在硬件未达标时统一弹出“检测到当前硬件配置可能
+  不足以运行真实任务……是否强行继续？”按钮为“强行继续 / 取消”，默认取消；
+  四个新页面复用同一确认入口与文案；
+- **依赖检查**：`heavy_worker.py` 对 torch、transformers、peft、datasets、
+  accelerate、sentence-transformers 的缺失均给出中文错误；嵌入任务缺少
+  sentence-transformers 时精确输出“请安装 sentence-transformers”；
+- **真实链路验证**：使用 DLC Python 3.12 + torch 2.5.1+cu121 +
+  transformers 4.57.6 + peft 0.22.0 + datasets 4.0.0 +
+  sentence-transformers 5.7.0；以极小型本地模型完成蒸馏、剪枝、全量微调、
+  向量微调四条真实运行（teacher 78,912 / student 11,680 参数；剪枝线性层
+  10,368 参数、目标稀疏度 50%）；
+- **测试**：新增四个任务的真实子进程参数透传、流式日志、取消、失败、缺少
+  DLC/python_env/worker 组合测试，以及四页真实 UI 集成测试；全套
+  **546 个测试通过**。
+
+![低配确认复用](docs/v230_distill_force_confirm.png)
+
+![真实蒸馏终端](docs/v230_distill_real_logs.png)
+
+![真实剪枝终端](docs/v230_prune_real_logs.png)
+
+![真实全量微调终端](docs/v230_full_real_logs.png)
+
+![真实向量微调终端](docs/v230_embedding_real_logs.png)
+
+缺少重型训练 DLC 时，四个页面均明确弹窗报错，不回退 Mock：
+
+![蒸馏缺少重型 DLC](docs/v230_distill_error.png)
+
+![剪枝缺少重型 DLC](docs/v230_prune_error.png)
+
+![全量微调缺少重型 DLC](docs/v230_full_error.png)
+
+![向量微调缺少重型 DLC](docs/v230_embedding_error.png)
+
+## V2.2.0 正式版
+
+V2.2.0 将“指令微调（LoRA）”从 Mock 骨架推进到真实执行链路：
+
+- **真实训练脚本**：`src/core/heavy_worker.py` 支持 `--task instruction`，
+  使用 `transformers.AutoModelForCausalLM`、`peft.LoraConfig` /
+  `get_peft_model`、`datasets` 与 `Trainer` 执行真实 LoRA 训练；
+- **模型加载**：CUDA 使用 fp16 + `device_map="auto"`，无 GPU 自动改用
+  CPU/fp32；提供可选的 `--load_in_4bit`（需要 CUDA 与 bitsandbytes）；
+- **数据集**：目录内 `.jsonl` / `.json` / `.txt` 递归读取，容错支持
+  `instruction/input/output`、`prompt/completion`、`context/response`、
+  `messages` 等常见字段，非法行跳过并给出警告；
+- **LoRA 自动适配**：优先选择 `q_proj/k_proj/v_proj/o_proj/gate_proj/
+  up_proj/down_proj`，找不到时使用模型内现有线性层，仍找不到则交给 PEFT
+  自动选择；`lora_alpha=2*lora_rank`；
+- **真实日志**：`Trainer` 每步输出
+  `[heavy][train] step=N/M epoch=... loss=... lr=...`，主程序逐行送入
+  实验室终端；`step=N/M` 会映射到进度条；
+- **adapter 保存与校验**：训练结束调用 `save_pretrained()` 保存 LoRA，
+  `InstructionFineTuningJob` 校验 `adapter_config.json` 与
+  `adapter_model.safetensors`（或 `.bin`）存在且非空；
+- **子进程调度**：`InstructionFineTuningJob` 调用
+  `python_env\python.exe heavy_worker.py`，通过 `subprocess.Popen` 合并
+  stdout/stderr 流式读取；即使训练进程暂时无输出，中止也能及时终止进程树；
+- **UI 联动**：低配 + 强制真实模式仍弹出“强行继续 / 取消”确认框；真实模式
+  终端第一行显示“正在启动真实指令微调（LoRA）…”，并实时显示 loss；新增
+  “选择目录…”以选择 HuggingFace 模型目录和可选的“4-bit QLoRA”开关；
+- **明确错误**：缺少重型训练 DLC、`python_env\python.exe`、
+  `heavy_worker.py`、adapter 文件或依赖不兼容时均输出中文错误，不静默回退
+  Mock；非强制模式下硬件不足或重型 DLC 未就绪时仍保持原有 Mock 行为；
+- **实测环境**：Windows + RTX 3050 Ti 4GB，Qwen2-1.5B，LoRA rank 8，
+  4-bit QLoRA，22 条指令样本，1 epoch，真实训练约 14 秒，生成
+  `adapter_model.safetensors` 约 35.3 MiB；
+- **重型 DLC 依赖修复**：`torch 2.5.1+cu121`、`transformers 4.57.6`、
+  `peft 0.22.0`、`datasets 4.0.0`、`accelerate 1.10.1`、
+  `bitsandbytes 0.50.0`、`huggingface-hub 0.36.2`、`tokenizers 0.22.2`；
+  `pip check` 无冲突。transformers 5.x 需要 torch>=2.6，不能与 2.5.1 混用。
+
+![低配真实指令微调确认框](docs/v2_instruction_force_confirm.png)
+
+![真实指令微调终端日志](docs/v2_instruction_real_logs.png)
+
+> V2.2.0 时已接通真实后端的训练模块只有指令/LoRA；V2.3.0 已补齐
+> 蒸馏、剪枝、全量微调与向量微调的 `heavy_worker.py` 真实分支和 Job 链路，
+> 详见上方 V2.3.0 章节。
+
+## V2.1.1 正式版
+
+V2.1.1 增加“关闭实验室模拟（强制真实模式）”，解决低配机器即使导入了真实
+量化 DLC 也只能走 Mock 的问题：
+
+- **设置开关**：设置页新增“实验室设置”，复选框“关闭实验室模拟（强制真实模式）”，
+  默认不勾选；说明文字提示低配强制执行的失败风险；
+- **配置项**：`AppConfig.lab_force_real` 持久化到 `settings.json`，保存后立即
+  同步到实验室面板，无需重启；
+- **能力门控**：`CapabilityManager(force_real=True)` 跳过 TIER_LOW 等硬件门控，
+  但仍保留 `hardware_can_run()` 供低配确认判断；
+- **黄色横幅**：
+  “⚠️ 已开启强制真实模式：实验室将尝试真实执行，低配电脑可能失败，请谨慎使用。”；
+- **低配确认**：硬件不足但 DLC 组件齐全时弹出“检测到当前硬件配置可能不足以
+  运行真实任务（如显存 4GB）……”确认框，按钮为“强行继续 / 取消”，默认取消；
+- **组件检查**：量化缺少 `llama-quantize.exe`、重型训练缺少
+  `python_env / trainer_worker.py` 时明确弹窗报错，不默默回退 Mock；
+- **真实量化**：命令 `llama-quantize.exe input.gguf output.gguf Q4_K_M`，
+  `subprocess.Popen` 实时回显 stdout/stderr、支持中止、校验输出文件；
+- **真实后端范围**：量化与指令/LoRA 重型 DLC 已接通；蒸馏/剪枝/全量/向量
+  微调缺乏真实适配器时，会在强制模式下明确报错，不生成 Mock 产物。
+
+![设置页强制真实开关](docs/v2_settings_force_real.png)
+
+![强制真实模式横幅](docs/v2_force_real_banner.png)
+
+![低配强制真实量化日志](docs/v2_real_quantize_force_logs.png)
+
+## V2.1.0 正式版
+
+本版本在上一正式版基础上完善真实量化与 DLC 状态展示：
+
+- **真实 llama-quantize**：`llama-quantize.exe input.gguf output.gguf Q4_K_M`，
+  Popen 实时日志、可中止、输出大小与 GGUF 文件头校验；
+- **DLC 组件清单**：读取 manifest 的 version / components，在实验室显示
+  DLC 版本、组件列表与支持功能；
+- **量化后刷新**：成功后自动刷新本地模型库与对话/工具集模型下拉框；
 - **双引擎**：本地 GGUF（llama.cpp）+ 云端 OpenAI 兼容 API；
 - **六大实验室**：量化、蒸馏、剪枝、全量微调、向量微调、指令微调；
 - **DLC 扩展**：量化引擎 / 重型训练引擎离线导入，worker 多路径兼容；
 - **热插拔状态管理**：真实引擎卸载、路径失效自检、重新导入；
 - **后台扫描**：进入实验室模块不再卡住 UI，顶部显示扫描进度；
 - **绿色免安装**：默认本地推理，数据不出机；云端 API 仅在用户主动配置后使用。
+
+### 真实 llama-quantize（V2.1.0）
+
+命令格式：
+
+```text
+llama-quantize.exe input.gguf output.gguf Q4_K_M
+```
+
+- 从 DLC 根目录、`bin/`、`llama.cpp/`、`tools/`、`runtime/` 等位置
+  自动解析 exe；
+- `subprocess.Popen` 合并 stdout/stderr，逐行写入实验室终端；
+- 读线程 + 队列实现随时中止；
+- 返回码非 0 时输出真实错误尾部；
+- 成功后再校验输出文件存在、≥ 1 KB 且以 `GGUF` 开头；
+- 成功后提示并刷新本地模型库、对话与工具集模型下拉框；
+- 硬件达标且 DLC 已挂载但缺少 `llama-quantize.exe` 时明确报错，不伪造成功。
+
+![真实量化日志输出](docs/v2_real_quantize_logs.png)
+
+### 量化页输入目录与下拉菜单（2026-12-15 修订）
+
+- 量化页新增 **输入目录**，选择后只扫描该文件夹，不再遍历整个 `D:\`；
+- 本地模型选择由表格改为 **下拉菜单**，显示相对路径、格式与大小；
+- 输入目录写入 `quantizer_input_dir`，下次打开自动恢复；
+- 扫描器校验 GGUF / Safetensors / PyTorch 文件头，并跳过
+  `ggml-vocab-*.gguf`，过滤 SketchUp、Steam 等普通 `.bin` 误报；
+- 这也解释了旧页面“发现 299 个模型”的假象：当时 `manual_scan_dirs`
+  包含 `D:\`，旧扫描器只按后缀收集文件。
+
+![量化页输入目录与模型下拉菜单](docs/v2_quantizer_input_dropdown.png)
+
+### 模型库 / 对话 / 工具集扫描统一修正（2026-12-15 修订）
+
+- 新增 [src/core/model_files.py](src/core/model_files.py)：GGUF 魔数、Safetensors 头、
+  PyTorch zip/pickle、词表/投影器辅助文件识别全部收口；
+- 本地模型库只收有效 GGUF，过滤 `ggml-vocab-*.gguf` 与 `mmproj-*.gguf`；默认目录、
+  手动目录和磁盘根目录防护统一在 `LocalModelManager` 中处理；
+- 旧配置里的 `D:\` 手动扫描目录会在模型库启动时自动移除；只改
+  `manual_scan_dirs` 配置，不删除磁盘文件；
+- 对话体验与工具集继续复用 `LocalModelManager.scan_all()`，因此模型下拉框自动
+  获得同样的过滤和根目录保护；
+- 扫描流程仍是后台 QThread，界面显示进度层，切换页面不阻塞。
+
+### DLC 组件清单
+
+`runtime_manifest.json` 的 `version` / `type` / `components` 会显示在实验室顶部：
+
+```text
+📦 已安装 DLC  v2.3.1
+类型：全能 DLC（All-in-One：训练 + 量化）
+组件：llama-quantize.exe、llama.cpp、python_env、heavy_worker.py、heavy_task.py、torch、transformers、peft、bitsandbytes、cuda、sentence-transformers
+支持：真实 GGUF 量化、重型训练 Python 环境、真实训练工作单元、训练任务公共调度层、PyTorch、Transformers、LoRA/微调、向量微调...
+```
+
+![DLC 组件清单](docs/v2_dlc_components.png)
 
 ### 真实引擎 DLC（Real Engine DLC）
 
@@ -1036,15 +1380,17 @@ DLC 扩展包独立分发：
 - 重型依赖以独立压缩包分发：
 
 ```text
-FMzoz_vX.X.X_win64_engine_DLC.zip
+FMzoz_DLC_AllInOne_win64.zip
 ```
 
-- 在实验室选择解压后的文件夹即可导入；
+- V2.3.1 推荐一个全能 DLC，同时内置量化与五类真实训练；旧的重型训练 DLC 与
+  量化 DLC 两个独立包可由它取代；
+- 在实验室选择解压后的 `FMzoz_DLC_AllInOne_V2.3.1` 文件夹即可导入；
 - 导入状态写入 `%LOCALAPPDATA%\fmzoz\configs\real_runtime.json`；
 - 支持 `FMZOZ_RUNTIME_STATE` 重定向状态文件；
-- 可选 `runtime_manifest.json` 提供版本与组件列表；
+- `runtime_manifest.json` 必须存在，用 `type` / `capabilities` 识别全能 DLC；
 - 核心组件至少包含 `llama-quantize.exe`、`python_runtime/` 或
-  `python_env/` 之一；
+  `python_env/` 之一；全能 DLC 还需 `heavy_worker.py` 与 `heavy_task.py`；
 - 校验失败会显示 `[DEBUG]` 路径，便于定位缺失文件；
 - 记录路径被移动或删除时，自动标记 `path_missing` 并提示重新导入。
 
@@ -1052,10 +1398,13 @@ FMzoz_vX.X.X_win64_engine_DLC.zip
 
 ![真实引擎就绪状态](docs/v1_runtime_ready.png)
 
-### 重型训练引擎 DLC
+### 重型 / 全能训练引擎 DLC
 
-DLC 根目录包含 `python_env/` 与 `trainer_worker.py`（或
-`python_env/heavy_worker.py`）时，判定为**重型训练 DLC**。
+DLC 根目录包含 `python_env/` 与 `heavy_worker.py`（或
+`python_env/heavy_worker.py`，旧名 `trainer_worker.py` 仍兼容）时，判定为
+**重型训练 DLC**。V2.3.1 的全能 DLC 还同时包含 `heavy_task.py` 与
+`llama-quantize.exe`，manifest 使用 `type: "all_in_one"` 或
+`capabilities` 同时含 `quantize` / `train`。
 `RuntimeManager.check_heavy_env()` 用子进程执行：
 
 ```text
@@ -1066,11 +1415,16 @@ python_env\python.exe -c
 - 结果写入 `real_runtime.json`：
   `heavy_training / heavy_verified / cuda_available / heavy_message`；
 - 硬件达标且环境通过时显示：
-  **“🟢 重型训练引擎就绪，硬件已达标，可以开始 LoRA 微调”**；
+  - 全能 DLC：**“🟢 全能 DLC 就绪：量化 + 蒸馏 / 剪枝 / 全量 / 向量 / 指令训练”**；
+  - 纯重型 DLC：**“🟢 重型训练引擎就绪，硬件已达标，可执行蒸馏 / 剪枝 / 全量 / 向量 / 指令训练”**；
 - 指令微调页在重型 DLC 就绪时，由 `HeavyTrainingRunner` 用
-  `subprocess.Popen` 调用 DLC Python + `trainer_worker.py`；
+  `subprocess.Popen` 调用 DLC Python + `heavy_worker.py`；
 - stdout/stderr 逐行实时回显到实验室终端，并强制 UTF-8；
-- 构建方法见 [docs/Heavy_DLC_Guide.md](docs/Heavy_DLC_Guide.md)。
+- 全能 DLC 缺 `llama-quantize.exe`、`python_env/python.exe`、
+  `heavy_worker.py` 或 `heavy_task.py` 任一组件时，导入直接报
+  “全能 DLC 缺少核心组件：…”，不回退 Mock；
+- 构建方法见 [docs/Heavy_DLC_Guide.md](docs/Heavy_DLC_Guide.md) 与
+  [docs/DLC_GUIDE.md](docs/DLC_GUIDE.md)。
 
 ### 引擎卸载与路径自检
 
@@ -1103,11 +1457,13 @@ python_env\python.exe -c
 
 完整规范见 [docs/DLC_GUIDE.md](docs/DLC_GUIDE.md)，包含：
 
-- DLC 命名：`FMzoz_vX.X.X_win64_engine_DLC.zip`；
-- 标准目录树、manifest 必填字段；
-- `llama-quantize.exe` / `python_runtime/` / `python_env/` 组件；
-- PowerShell 打包、SHA256、分卷与许可证注意事项；
-- 导入失败原因与排查表。
+- DLC 命名：`FMzoz_DLC_AllInOne_win64.zip`（推荐全能包）、
+  `FMzoz_vX.X.X_win64_engine_DLC_Test.zip`（联调包）；
+- 标准目录树、manifest 必填字段与 `type` / `capabilities` 全能标记；
+- `llama-quantize.exe` / `python_runtime/` / `python_env/` /
+  `heavy_worker.py` / `heavy_task.py` 组件；
+- 全能 DLC 缺组件时的中文错误与 `[DEBUG]` 排查；
+- PowerShell 打包、SHA256、分卷与许可证注意事项。
 
 Mock DLC 生成：
 
@@ -1118,7 +1474,8 @@ Mock DLC 生成：
 默认生成：
 
 ```text
-dist\FMzoz_v2.0.0_win64_engine_DLC_Test.zip
+dist\FMzoz_v2.3.2_win64_engine_DLC_Test.zip
+SHA256: F2008FDE0C487A451F26654B764795C311308D26C0B5591B0D5DC309AFAE275E
 ```
 
 测试包只用于验证导入流程，不能执行真实量化或训练。
@@ -1221,7 +1578,7 @@ python -m pytest tests/test_ui_settings.py -q
 python -m pytest tests/test_smoke.py -q
 ```
 
-当前共 **470 个测试**（`pytest tests -q`）：新增全网 API 解析、HF cursor 分页、
+当前共 **571 个测试**（`pytest tests -q`）：新增紧急制动默认开启/持久化、Mock 子进程持续输出不误杀、静默超时终端警告与温和终止、关闭制动不自动中断、四类训练与指令 Job 的紧急制动错误、量化器真实模式、设置页即时生效、UI 状态恢复、低配确认框制动提示；以及全能 DLC 类型识别、type/capabilities 两种标记、缺组件拒绝、量化真实模式路径、UI 全能横幅与组件显示、导入全能 DLC 后的指令/LoRA 真实链路；以及全网 API 解析、HF cursor 分页、
 ModelScope page_number 分页、20+5 增量 Feed、滚动触底与防抖、加载失败重试、
 断网/超时/异常 JSON/空仓库、HF 文件树、ModelScope SDK 文件树、GGUF 分片分组、
 多版本选择框、显式文件名下载、长名称省略号、网络自检端点选择/代理端口/配置修复、
@@ -1231,23 +1588,23 @@ ModelScope page_number 分页、20+5 增量 Feed、滚动触底与防抖、加�
 traceback 日志、首次启动提示只显示一次、VC++ 运行库缺失检测、数字签名提示、
 C 盘低焦虑文案、远程 14B 超限拦截、动态 `所需内存 + 2GB` 预警、虚拟显卡识别与横幅、
 智能匹配 30 条结果与“推荐/适配”标记，以及搜索过滤/刷新动画、手动目录、卡片内进度、
-V2.0.0 技术标签映射/组合搜索 URL/中文胶囊多选/结果卡片标签、V2.0.0 文档编码识别/
-1000 字符分段/拖拽与双击/不支持格式拦截/翻译保存、V2.0.0 SSE 解析/401/超时/取消/
-API Key 脱敏/云端对话流式气泡/云端翻译、V2.0.0 七家预设 URL/下拉联动/预设只读/
-自定义槽位解锁与清空/按槽位持久化/旧配置地址迁移、V2.0.0 实验室非 GGUF 扫描/
-手动扫描入口/模型选择/QThread 进度/滚动日志/中止/64 KB 占位 GGUF 落盘、
-低/中/高三档能力分级/`can_run()` 门控/真实量化 subprocess 预留/工具链缺失显式报错、
-LoRA/全量/剪枝/蒸馏骨架接口、V2.0.0 教师/学生参数防呆/数据集校验/12 秒 Mock 日志/
-48 KB 蒸馏占位 GGUF/Real 接口未实现、V2.0.0 稀疏度滑块/80% 黄色警告/
-291 层剪枝日志/48 KB 剪枝占位 GGUF/Real 接口未实现、V2.0.0 全量微调红色警告/
-硬件探测首行/56GB 显存警告/Epoch 日志/64 KB 占位 GGUF/Real 接口未实现、
-V2.0.0 向量微调绿色引导/Batch Size 4-8-16-32/Cosine Loss 日志/
-64 KB 占位 BIN/Real 接口未实现、V2.0.0 六按钮首页/LoRA Rank 8-16-32-64/
-CrossEntropy 日志/64 KB 占位 GGUF/Real 接口未实现、V2.0.0 DLC 导入/
-核心组件校验/路径持久化与丢失降级/真实量化流式输出、V2.0.0 重型
-Python 环境探针/Popen 实时日志/低配导入降级、V2.0.0 worker 多路径/
-自动补齐/DEBUG 输出、V2.0.0 卸载二次确认/不删 DLC/路径失效自检、
-V2.0.0 后台模型扫描/进度条显示隐藏等用例；
+技术标签映射/组合搜索、文档翻译、SSE 云端对话、服务商预设、
+实验室六模块（量化/蒸馏/剪枝/全量/向量/指令）、DLC 导入/组件清单/
+重型环境探针/Popen 日志/worker 多路径/卸载与路径自检、后台模型扫描，
+V2.1.0 真实 llama-quantize 批处理流式日志/错误码/取消/输出大小与 GGUF 校验、
+量化后自动刷新本地模型库、量化页输入目录/模型下拉框/拒绝磁盘根目录、
+GGUF/Safetensors/PyTorch 文件头过滤与 vocab GGUF 排除、模型库自动清理旧根目录配置、
+模型库/对话/工具集过滤损坏 GGUF 与 mmproj 投影器；V2.1.1 强制真实模式设置持久化、
+能力门控绕过、低配确认框取消/继续、缺少量化/重型 DLC 组件弹窗、真实量化 UI 路径；
+V2.2.0 真实 LoRA 脚本字段容错/.txt/.jsonl 解析、`--help`、缺依赖中文错误、
+Popen 流式 loss 日志、无输出时中止进程、失败退出码、缺少 python_env/
+heavy_worker.py/DLC、adapter 文件校验、低配强制模式 UI 确认与终端日志；
+V2.3.0 蒸馏/剪枝/全量微调/向量微调四个 `heavy_worker.py` 任务分支与参数透传、
+Popen 流式日志、取消、失败中文错误、缺少 DLC/python_env/worker 不回退 Mock、
+四页真实 UI 集成测试、四个任务缺失依赖中文错误、UI 低配确认复用、
+蒸馏三策略与 NaN 防护、剪枝真实稀疏度、向量数据自动构造与两种损失、
+全量 bf16/fp16 选择、真实 DLC 端到端四条真实训练链路，
+其余底层测试保持全绿。
 原有硬件、推荐、下载、存储、模型库、对话与合规测试保持全绿。
 `tmp_path` 由 `tests/conftest.py` 放到项目内，避免受限 Windows 临时目录导致误报。
 

@@ -1,4 +1,4 @@
-﻿r"""生成软著申请材料：源码文档与软件说明书。
+r"""生成软著申请材料：源码文档与软件说明书。
 
 用法（项目根目录）::
 
@@ -9,7 +9,7 @@
 - docs/source_code_full.docx   应用源码完整版，50 行/页
 - docs/Software_Manual.docx    软件说明书（含 UI 截图）
 
-说明：源码文档与软件说明书对应当前产品 V2.0.0。
+说明：源码文档与软件说明书对应当前产品 V2.3.0。
 """
 
 from __future__ import annotations
@@ -31,8 +31,8 @@ from docx.oxml import OxmlElement  # noqa: E402
 from docx.oxml.ns import qn  # noqa: E402
 from docx.shared import Cm, Pt, RGBColor  # noqa: E402
 
-SOURCE_VERSION = "V2.0.0"
-PRODUCT_VERSION = "V2.0.0"
+SOURCE_VERSION = "V2.3.0"
+PRODUCT_VERSION = "V2.3.0"
 SOURCE_TITLE = f"软件全称：FMzoz - 本地AI模型部署工具，版本号：{SOURCE_VERSION}"
 PRODUCT_TITLE = f"FMzoz - 本地AI模型部署工具 · 软件说明书 · {PRODUCT_VERSION}"
 LINES_PER_PAGE = 50
@@ -558,7 +558,7 @@ def _build_manual(target: Path) -> None:
         "搜索框支持本地推荐过滤与全网搜索。全网模式会并发查询 HuggingFace 与 ModelScope，"
         "首次加载 20 条，滚动到底部继续加载；搜索框右侧的“搜索”按钮或回车才会发起请求，"
         "输入过程中不联网。下载支持断点续传、取消、继续和打开文件夹。"
-        "V2.0.0 在搜索框下方增加“蒸馏 / 量化 / 剪枝 / 全量微调 / LoRA微调 / 指令微调”"
+        "V2.1.0 在搜索框下方增加“蒸馏 / 量化 / 剪枝 / 全量微调 / LoRA微调 / 指令微调”"
         "多选标签胶囊：选中后会把 distill、GGUF、pruned、finetune、lora、instruct 等"
         "英文关键词与用户输入组合成查询参数；结果卡片名称下方用灰色小字显示识别到的中文标签。",
     )
@@ -636,7 +636,7 @@ def _build_manual(target: Path) -> None:
     )
     _body(
         document,
-        "V2.0.0 在 Base URL 上方增加“服务提供商”下拉框，内置 DeepSeek、"
+        "V2.1.0 在 Base URL 上方增加“服务提供商”下拉框，内置 DeepSeek、"
         "智谱 AI、月之暗面、MiniMax、阿里云百炼、火山引擎、百度千帆 7 家"
         "OpenAI 兼容厂商，以及自定义 1 至自定义 5 共 5 个槽位。选择预设厂商时"
         "自动填入固定 Base URL 并锁定为只读；选择自定义槽位时输入框清空并可编辑，"
@@ -667,7 +667,7 @@ def _build_manual(target: Path) -> None:
     )
     _body(
         document,
-        "V2.0.0 同时引入 CapabilityManager 硬件能力分级：低配（显存不足 8 GB "
+        "V2.1.0 同时引入 CapabilityManager 硬件能力分级：低配（显存不足 8 GB "
         "或内存不足 32 GB）锁定为演示模拟模式，顶部显示黄色提示；中配"
         "（8 GB 显存 + 32 GB 内存起）开放 LoRA/向量微调接口；高配"
         "（24 GB 显存 + 64 GB 内存起）解锁真实量化、全量微调、剪枝和蒸馏框架。"
@@ -702,7 +702,7 @@ def _build_manual(target: Path) -> None:
     _heading(document, "3.10  模型蒸馏（Model Distillation）", level=2)
     _body(
         document,
-        "V2.0.0 在实验室入口新增“⚗️ 模型蒸馏”。蒸馏页提供教师模型、"
+        "V2.1.0 在实验室入口新增“⚗️ 模型蒸馏”。蒸馏页提供教师模型、"
         "学生模型、训练数据集目录和输出目录四个选择槽位，并提供标准 KD、"
         "特征对齐、注意力迁移三种策略。教师模型参数量必须大于学生模型，"
         "否则显示红字“教师模型参数应大于学生模型，请重新选择。”并禁用"
@@ -738,7 +738,7 @@ def _build_manual(target: Path) -> None:
     _heading(document, "3.11  模型剪枝（Model Pruning）", level=2)
     _body(
         document,
-        "V2.0.0 在实验室入口新增“✂️ 模型剪枝”。页面提供待剪枝模型、"
+        "V2.1.0 在实验室入口新增“✂️ 模型剪枝”。页面提供待剪枝模型、"
         "剪枝策略（L1 Norm / Magnitude / Random）、0%-90% 稀疏度滑块"
         "（默认 50%）与输出目录。稀疏度超过 80% 时显示黄色警告："
         "超过 80% 的稀疏度可能导致模型完全失去回答能力，建议配合后续微调。",
@@ -773,7 +773,7 @@ def _build_manual(target: Path) -> None:
     _heading(document, "3.12  全量微调（Full Fine-tuning）", level=2)
     _body(
         document,
-        "V2.0.0 在实验室入口新增“🧠 全量微调”。页面提供基础模型、"
+        "V2.1.0 在实验室入口新增“🧠 全量微调”。页面提供基础模型、"
         "训练数据集目录、输出目录、学习率下拉框（默认 2e-5）和训练轮数"
         "（默认 3）。开始按钮上方固定显示红色警告：全量微调会更新模型"
         "所有参数，通常需要 80GB 以上显存，普通电脑强行运行会导致内存"
@@ -806,7 +806,7 @@ def _build_manual(target: Path) -> None:
     _heading(document, "3.13  向量微调（Embedding Fine-tuning）", level=2)
     _body(
         document,
-        "V2.0.0 在实验室入口新增“📐 向量微调”。页面提供基础 Embedding 模型、"
+        "V2.1.0 在实验室入口新增“📐 向量微调”。页面提供基础 Embedding 模型、"
         "语料库文件夹、输出目录、Batch Size（4/8/16/32，默认 8）和训练轮数"
         "（默认 3）。界面顶部用绿色文字提示：向量微调不会改变模型的对话能力，"
         "而是让模型在本地知识库检索时更精准。",
@@ -837,7 +837,7 @@ def _build_manual(target: Path) -> None:
     _heading(document, "3.14  指令微调（Instruction Fine-tuning）", level=2)
     _body(
         document,
-        "V2.0.0 在实验室入口新增“📝 指令微调”。页面提供基础模型、指令数据集"
+        "V2.1.0 在实验室入口新增“📝 指令微调”。页面提供基础模型、指令数据集"
         "文件夹、输出目录、LoRA Rank（8/16/32/64，默认 16）、学习率"
         "（1e-4 / 2e-5，默认 1e-4）和训练轮数（默认 3）。界面顶部橙色提示："
         "指令微调能让模型听懂指令，推荐使用 LoRA 模式，仅需 8GB 显存即可尝试。",
@@ -849,8 +849,10 @@ def _build_manual(target: Path) -> None:
         "21.5M / All params: 7.6B / Trainable%: 0.28，以及 Epoch 1/3 到"
         " 3/3 的 CrossEntropy Loss，最后生成 64 KB 占位文件"
         "“模型名-instruct-lora-r16.gguf”，带 FMZOZ_SIMULATED_INSTRUCTION_"
-        "FINETUNE 标记。中高配真实模式预留 transformers.Trainer + peft 的 "
-        "LoraConfig/get_peft_model，当前明确抛 NotImplementedError。",
+        "FINETUNE 标记。V2.2.0 起真实模式改为选择 HuggingFace 模型目录，"
+        "由重型训练 DLC 的 heavy_worker.py 使用 transformers + peft + "
+        "datasets 执行真实 LoRA 训练，支持 4-bit QLoRA、真实 step/epoch/loss "
+        "日志、中止与 adapter 校验；详见 3.22。",
         color=(0xB4, 0x53, 0x09),
         bold=True,
     )
@@ -874,7 +876,7 @@ def _build_manual(target: Path) -> None:
     _body(
         document,
         "由于真实的 AI 训练/量化引擎（PyTorch、CUDA、llama.cpp 等）体积"
-        "高达数 GB，V2.0.0 采用 DLC（扩展包）模式独立分发，预留命名规范"
+        "高达数 GB，V2.1.0 采用 DLC（扩展包）模式独立分发，预留命名规范"
         "FMzoz_vX.X.X_win64_engine_DLC.zip。主程序不内置这些重型依赖。",
     )
     _body(
@@ -892,8 +894,9 @@ def _build_manual(target: Path) -> None:
     _body(
         document,
         "DLC 就绪后，量化器会调用 DLC 内的 llama-quantize.exe，并通过 Popen "
-        "逐行实时回显真实工具输出。当前版本只接通真实 GGUF 量化；其它训练"
-        "模块仍为 Mock/接口骨架，不会伪装成真实训练成功。",
+        "逐行实时回显真实工具输出。V2.3.0 已接通真实 GGUF 量化与指令/LoRA、"
+        "蒸馏、剪枝、全量微调、向量微调五类重型训练；缺少组件或依赖时"
+        "会明确中文报错而不是伪装成功。",
     )
     _add_picture(
         document,
@@ -906,7 +909,7 @@ def _build_manual(target: Path) -> None:
         "图 32  真实引擎 DLC 就绪状态",
     )
 
-    _heading(document, "3.16  DLC 制作规范（V2.0.0）", level=2)
+    _heading(document, "3.16  DLC 制作规范（V2.1.0）", level=2)
     _body(
         document,
         "完整规范见 docs/DLC_GUIDE.md。DLC 命名规范为 "
@@ -918,37 +921,39 @@ def _build_manual(target: Path) -> None:
     _body(
         document,
         "仓库提供 scripts/make_dlc_test_pack.py，默认生成 "
-        "dist/FMzoz_v2.0.0_win64_engine_DLC_Test.zip。测试包含假 "
+        "dist/FMzoz_v2.3.0_win64_engine_DLC_Test.zip。测试包含假 "
         "llama-quantize.exe、假 python_runtime 与合法清单，只用于验证导入"
         "绿字状态，不能执行真实量化或训练。",
     )
 
-    _heading(document, "3.17  重型训练引擎 DLC（V2.0.0）", level=2)
+    _heading(document, "3.17  重型训练引擎 DLC（V2.3.0）", level=2)
     _body(
         document,
-        "DLC 根目录同时包含 python_env/ 与 trainer_worker.py 时，判定为"
-        "重型训练 DLC。V2.0.0 起兼容 python_env/heavy_worker.py、"
-        "python_env/trainer_worker.py、根目录 heavy_worker.py 等位置；"
-        "worker 完全缺失时自动从主程序复制 trainer_worker.py。"
-        "RuntimeManager 调用 python_env/python.exe -c "
+        "DLC 根目录同时包含 python_env/ 与 heavy_worker.py（旧名"
+        " trainer_worker.py 兼容）时，判定为重型训练 DLC。兼容 "
+        "python_env/heavy_worker.py、python_env/trainer_worker.py、根目录 "
+        "heavy_worker.py 等位置；worker 完全缺失时自动从主程序复制"
+        " heavy_worker.py。RuntimeManager 调用 python_env/python.exe -c "
         "\"import torch; import transformers; print(torch.cuda.is_available())\""
         " 验证环境，并把 heavy_training / heavy_verified / cuda_available "
         "写入 real_runtime.json。硬件达标且环境通过时显示“重型训练引擎"
-        "就绪，硬件已达标，可以开始 LoRA 微调”。",
+        "就绪，硬件已达标，可执行蒸馏 / 剪枝 / 全量 / 向量 / 指令训练”。",
     )
     _body(
         document,
         "主进程通过 HeavyTrainingRunner 使用 subprocess.Popen 调用 DLC 的 "
-        "python_env/python.exe 与 trainer_worker.py，逐行抓取 stdout/stderr "
-        "并实时写入实验室终端。trainer_worker.py 提供 transformers.Trainer "
-        "+ peft.LoraConfig/get_peft_model 的真实训练代码骨架。完整构建方法"
+        "python_env/python.exe 与 heavy_worker.py，逐行抓取 stdout/stderr "
+        "并实时写入实验室终端。V2.3.0 的 heavy_worker.py 以 --task 分支实现 "
+        "instruction/lora、distill、prune、full_finetune、embedding 五类"
+        "真实任务，使用 transformers、peft、datasets 与 sentence-transformers，"
+        "并支持流式日志、取消与产物校验。完整构建方法"
         "见 docs/Heavy_DLC_Guide.md：嵌入版 Python、._pth、pip、CUDA wheel、"
         "依赖安装、打包与排错。",
         color=(0x1F, 0x5F, 0x8B),
         bold=True,
     )
 
-    _heading(document, "3.18  引擎卸载与路径自检（V2.0.0）", level=2)
+    _heading(document, "3.18  引擎卸载与路径自检（V2.1.0）", level=2)
     _body(
         document,
         "RuntimeManager.unload_engine() 只解除挂载：清除内存状态，把"
@@ -976,7 +981,7 @@ def _build_manual(target: Path) -> None:
         "图 34  卸载二次确认弹窗",
     )
 
-    _heading(document, "3.19  实验室模型扫描进度（V2.0.0）", level=2)
+    _heading(document, "3.19  实验室模型扫描进度（V2.1.0）", level=2)
     _body(
         document,
         "进入蒸馏、剪枝、全量微调、向量微调或指令微调页面时，"
@@ -994,12 +999,204 @@ def _build_manual(target: Path) -> None:
         "图 35  实验室模型扫描进度条",
     )
 
+    _heading(document, "3.20  真实量化与 DLC 组件清单（V2.1.0）", level=2)
+    _body(
+        document,
+        "真实量化命令为 llama-quantize.exe input.gguf output.gguf Q4_K_M。"
+        "DLC 目录中的根目录、bin/、llama.cpp/、tools/、runtime/ 等位置都可"
+        "自动解析工具；quantizer 使用读线程与队列通过 subprocess.Popen 逐行"
+        "读取 stdout/stderr，支持中止，并在返回码成功后校验输出文件存在、"
+        "不小于 1 KB 且以 GGUF 开头。成功后主窗口刷新本地模型库与对话/工具集"
+        "模型列表；缺少 llama-quantize.exe 时明确报错，不伪造成功。",
+    )
+    _body(
+        document,
+        "runtime_manifest.json 的 version 与 components 会在实验室顶部显示，"
+        "并把 llama.cpp / python_runtime / torch / transformers / peft / "
+        "bitsandbytes / cuda / sentence-transformers / neural-compressor "
+        "等组件映射为中文能力说明。",
+        color=(0x1F, 0x5F, 0x8B),
+        bold=True,
+    )
+    _add_picture(
+        document,
+        DOCS / "v2_dlc_components.png",
+        "图 36  DLC 版本与组件清单",
+    )
+    _add_picture(
+        document,
+        DOCS / "v2_real_quantize_logs.png",
+        "图 37  真实 llama-quantize 日志输出",
+    )
+
+    _heading(document, "3.21  强制真实模式（V2.1.1）", level=2)
+    _body(
+        document,
+        "V2.1.1 在设置页新增“实验室设置”卡片，提供“关闭实验室模拟（强制真实模式）”"
+        "复选框，默认不勾选。勾选后保存会写入 settings.json 的 lab_force_real，"
+        "并立即通知实验室面板，无需重启。强制模式开启后，实验室顶部显示黄色"
+        "“已开启强制真实模式”横幅，低配硬件不再自动进入 Mock。",
+    )
+    _body(
+        document,
+        "执行前先检查所需 DLC 组件：量化需要 llama-quantize.exe，重型训练需要"
+        "python_env 与 heavy_worker.py（兼容 trainer_worker.py）。组件缺失时弹出明确中文错误；组件齐全"
+        "但硬件不足时弹出“强行继续 / 取消”确认框，默认取消。确认后量化通过"
+        "DLC 内 llama-quantize.exe 真实执行，并用 Popen 实时回显 stdout/stderr；"
+        "可用“中止”终止进程，结束后校验输出存在、大小和 GGUF 文件头。",
+        color=(0x1F, 0x5F, 0x8B),
+        bold=True,
+    )
+    _add_picture(
+        document,
+        DOCS / "v2_settings_force_real.png",
+        "图 38  设置页的强制真实模式开关",
+    )
+    _add_picture(
+        document,
+        DOCS / "v2_force_real_banner.png",
+        "图 39  强制真实模式黄色横幅",
+    )
+    _add_picture(
+        document,
+        DOCS / "v2_real_quantize_force_logs.png",
+        "图 40  低配强制真实模式下的真实量化日志",
+    )
+
+    _heading(document, "3.22  真实 LoRA 指令微调（V2.2.0）", level=2)
+    _body(
+        document,
+        "V2.2.0 将指令微调从 Mock 骨架推进到真实执行链路。"
+        "heavy_worker.py 使用 AutoModelForCausalLM.from_pretrained 加载基础模型，"
+        "CUDA 使用 fp16 与 device_map=auto，无 GPU 时改用 CPU/fp32；"
+        "可选 --load_in_4bit 通过 BitsAndBytesConfig 启用 4-bit QLoRA。"
+        "脚本递归读取目录内 .jsonl/.json/.txt 数据，容错识别 "
+        "instruction/input/output、prompt/completion、context/response、"
+        "messages 等常见字段，并使用 transformers.Trainer + "
+        "peft.LoraConfig/get_peft_model 执行训练。",
+    )
+    _body(
+        document,
+        "主程序 InstructionFineTuningJob 在强制真实模式或硬件达标且重型 DLC "
+        "就绪时，调用 python_env\\python.exe heavy_worker.py，传入 --task "
+        "instruction、--model_path、--dataset_dir、--output_dir、--lora_rank、"
+        "--epochs、--learning_rate、--batch_size、--max_length，可选 "
+        "--load_in_4bit。HeavyTrainingRunner 使用 subprocess.Popen 合并 "
+        "stdout/stderr，由独立线程逐行读取；主线程检测取消事件，Windows 上"
+        "可终止进程树。训练输出 [heavy][train] step=N/M epoch=... loss=... "
+        "lr=...，终端第一行显示“正在启动真实指令微调（LoRA）…”。",
+        color=(0x1F, 0x5F, 0x8B),
+        bold=True,
+    )
+    _body(
+        document,
+        "训练结束校验退出码与输出目录中的 adapter_config.json、"
+        "adapter_model.safetensors（或 adapter_model.bin），并拒绝旧文件未"
+        "更新的情况。成功提示“指令微调完成”，失败显示明确中文原因；"
+        "缺少重型训练 DLC、python_env\\python.exe、heavy_worker.py 或 adapter "
+        "文件时不会静默回退 Mock。低配强制模式仍先弹“强行继续 / 取消”确认框。"
+        "本机实测 Windows + RTX 3050 Ti 4GB + Qwen2-1.5B + 4-bit QLoRA + "
+        "LoRA rank 8 + 22 条样本 + 1 epoch，约 14 秒生成约 35.3 MB 的 "
+        "adapter_model.safetensors。",
+    )
+    _add_picture(
+        document,
+        DOCS / "v2_instruction_force_confirm.png",
+        "图 41  低配真实指令微调的强行继续/取消确认框",
+    )
+    _add_picture(
+        document,
+        DOCS / "v2_instruction_real_logs.png",
+        "图 42  真实 LoRA 指令微调终端日志",
+    )
+
+    _heading(document, "3.23  四类真实训练任务（V2.3.0）", level=2)
+    _body(
+        document,
+        "V2.3.0 将蒸馏、剪枝、全量微调、向量微调从 Mock 骨架推进到真实执行链路。"
+        "四个 Job 的 Real 分支通过 src/core/heavy_task.py 公共层解析重型 DLC，"
+        "调用 python_env/python.exe heavy_worker.py，使用 subprocess.Popen "
+        "流式读取 stdout/stderr，支持中止，并在结束后校验输出文件存在、非空"
+        "且为本次新写入；缺少 DLC、python_env、heavy_worker.py、依赖或产物时"
+        "输出中文错误，绝不回退 Mock。",
+    )
+    _body(
+        document,
+        "蒸馏任务加载教师/学生 Transformers 模型，在 torch.no_grad() 下生成"
+        "教师软标签，学生用 KL 散度 + 交叉熵训练；支持 standard_kd、"
+        "feature_alignment（隐藏层投影 MSE）与 attention_transfer（eager "
+        "注意力图 MSE），并校验教师参数量大于学生、词表一致。剪枝任务对全部"
+        "torch.nn.Linear 使用 torch.nn.utils.prune，输出剪除参数数量与实际"
+        "稀疏度，保存模型并建议继续微调；neural-compressor 为可选依赖，"
+        "缺少时只记录提示。全量微调将全部参数设为可训练并由 "
+        "transformers.Trainer 训练，CUDA 可用时自动选择 fp16/bf16；OOM 时"
+        "输出中文建议。向量微调使用 sentence-transformers 训练正样本对/三元组，"
+        "根据数据自动选择 MultipleNegativesRankingLoss 或 CosineSimilarityLoss，"
+        "保存包含 modules.json 的可加载目录；缺少 sentence-transformers 时"
+        "精确输出“请安装 sentence-transformers”。",
+        color=(0x1F, 0x5F, 0x8B),
+        bold=True,
+    )
+    _body(
+        document,
+        "UI 为四个页面补齐参数与“选择目录…”按钮；非强制模式下硬件不足或重型"
+        "DLC 未就绪时保持 Mock，强制真实但缺少组件时明确弹窗报错；低配强制"
+        "真实继续复用“强行继续 / 取消”确认框，默认取消。四个页面的真实终端"
+        "日志以及缺少重型 DLC 时的错误提示如下图所示。本机以极小型本地模型"
+        "验证了四条真实链路，全部测试共 546 个通过。",
+    )
+    _add_picture(
+        document,
+        DOCS / "v230_distill_force_confirm.png",
+        "图 43  蒸馏低配强制真实确认框（强行继续 / 取消）",
+    )
+    _add_picture(
+        document,
+        DOCS / "v230_distill_real_logs.png",
+        "图 44  真实蒸馏终端日志（feature_alignment）",
+    )
+    _add_picture(
+        document,
+        DOCS / "v230_prune_real_logs.png",
+        "图 45  真实剪枝终端日志与实际稀疏度",
+    )
+    _add_picture(
+        document,
+        DOCS / "v230_full_real_logs.png",
+        "图 46  真实全量微调终端日志",
+    )
+    _add_picture(
+        document,
+        DOCS / "v230_embedding_real_logs.png",
+        "图 47  真实向量微调终端日志",
+    )
+    _add_picture(
+        document,
+        DOCS / "v230_distill_error.png",
+        "图 48  蒸馏缺少重型训练 DLC 的错误提示",
+    )
+    _add_picture(
+        document,
+        DOCS / "v230_prune_error.png",
+        "图 49  剪枝缺少重型训练 DLC 的错误提示",
+    )
+    _add_picture(
+        document,
+        DOCS / "v230_full_error.png",
+        "图 50  全量微调缺少重型训练 DLC 的错误提示",
+    )
+    _add_picture(
+        document,
+        DOCS / "v230_embedding_error.png",
+        "图 51  向量微调缺少重型训练 DLC 的错误提示",
+    )
+
     # 4 操作指南
     document.add_page_break()
     _heading(document, "4  操作指南")
     _heading(document, "4.1  解压与首次启动", level=2)
     for text in (
-        "把 FMzoz_v2.0.0_win64_green.zip 完整解压到一个文件夹，不要直接在压缩包里双击。",
+        "把 FMzoz_v2.3.0_win64_green.zip 完整解压到一个文件夹，不要直接在压缩包里双击。",
         "双击根目录的【点击这里启动】FMzoz_Setup.exe。Windows SmartScreen 提示时，点“更多信息 → 仍要运行”。",
         "首次启动会在桌面创建“FMzoz - 本地AI模型部署工具”快捷方式；之后可从桌面启动。",
         "如果系统缺少 VC++ 运行库，会提示安装；可以点“仍然启动”强行进入，但 AI 推理可能失败。",
@@ -1008,7 +1205,7 @@ def _build_manual(target: Path) -> None:
     _add_picture(
         document,
         DOCS / "v1_welcome.png",
-        "图 36  首次启动欢迎提示（只显示一次）",
+        "图 52  首次启动欢迎提示（只显示一次）",
         width_cm=15.0,
     )
 
@@ -1103,7 +1300,7 @@ def _build_manual(target: Path) -> None:
         "src/core：硬件、推荐、下载、模型库、配置、推理、预检。",
         "src/ui：主窗口、对话页、模型库页、设置页、异常弹窗。",
         "scripts：网络自检、图标转换、软著材料生成。",
-        "tests：470 个自动化测试，覆盖核心逻辑与 UI 状态。",
+        "tests：546 个自动化测试，覆盖核心逻辑与 UI 状态。",
     ):
         _bullet(document, text)
 

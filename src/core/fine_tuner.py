@@ -1,22 +1,18 @@
-r"""实验室微调引擎：全量、向量与指令微调 Mock 任务及接口预留。
+r"""实验室微调引擎：全量、向量与指令微调的 Mock / Real 任务。
 
-当前正式版（V2.0.0）在 V2.0.0 向量微调的基础上新增
-**指令微调（Instruction Fine-tuning）**：
+V2.3.0 起，三个 Job 都支持通过重型训练 DLC 执行真实训练：
 
-- ``FullFineTuningJob``：模拟全参数更新、AdamW、bf16 与梯度检查点；
-- ``EmbeddingFineTuningJob``：模拟文本抽取、样本对构建与 Cosine Loss；
-- ``InstructionFineTuningJob``：模拟指令格式化、LoRA 注入与
-  CrossEntropy Loss，输出 64 KB 占位 ``.gguf``；
-- 所有 ``MODE_REAL`` 都明确抛 ``NotImplementedError``，绝不伪造训练成功。
+- ``FullFineTuningJob``：全部参数参与 ``transformers.Trainer`` 训练，
+  CUDA 自动选择 fp16/bf16；OOM 时给出中文建议；
+- ``EmbeddingFineTuningJob``：``sentence-transformers`` 训练正样本对/三元组，
+  自动选择 MultipleNegativesRankingLoss 或 CosineSimilarityLoss；
+- ``InstructionFineTuningJob``：Mock 模式模拟 LoRA 注入；
+  真实模式用 transformers + peft + datasets 做 LoRA/QLoRA 训练并保存 adapter。
 
-真实实现计划：
-- LoRA / QLoRA：peft + transformers + datasets + accelerate + bitsandbytes；
-- 全量微调：transformers Trainer + DeepSpeed/FSDP（高配机器）；
-- 向量微调：sentence-transformers + MultipleNegativesRankingLoss；
-- 指令微调：transformers Trainer + peft LoraConfig + get_peft_model。
-
-UI 必须先通过 ``CapabilityManager.can_run()`` 判断硬件能力，再决定是否
-进入真实接口；低配机器只能执行 Mock。
+三个 Job 的 Real 模式均调用 ``heavy_worker.py --task ...``，逐行流式读取
+stdout/stderr，可中止；缺少 DLC、``python_env``、``heavy_worker.py`` 或
+依赖时明确输出中文错误，绝不静默回退 Mock。低配机器在未强制真实时仍保持
+Mock 行为。UI 使用 ``CapabilityManager`` 做硬件能力提示与低配确认。
 """
 
 from __future__ import annotations
@@ -27,13 +23,30 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from .capability import (
     FEATURE_FULL_FINETUNE,
     FEATURE_LORA_FINETUNE,
     FEATURE_VECTOR_FINETUNE,
     CapabilityManager,
+)
+from .heavy_runner import (
+    HeavyTrainingCancelled,
+    HeavyTrainingConfig,
+    HeavyTrainingEmergencyBrake,
+    HeavyTrainingError,
+    HeavyTrainingRunner,
+)
+from .heavy_task import (
+    execute_heavy_task,
+    validate_causal_model_output,
+    validate_embedding_output,
+)
+from .runtime_manager import (
+    PYTHON_ENV_DIR,
+    TRAINER_WORKER_NAME,
+    RuntimeManager,
 )
 
 __all__ = [
@@ -107,6 +120,8 @@ INSTRUCTION_SIMULATED_FILE_BYTES = 64 * 1024
 INSTRUCTION_FINETUNE_GUIDE = (
     "💡 指令微调能让模型听懂你的指令。"
     "推荐使用 LoRA 模式，仅需 8GB 显存即可尝试。"
+    "真实模式请选择包含 config.json 的 HuggingFace 模型目录，"
+    "训练完成后输出 LoRA adapter。"
 )
 
 FULL_FINETUNE_WARNING = (
@@ -129,11 +144,11 @@ class FullFineTuneCancelled(RuntimeError):
 
 
 class FineTuneNotImplementedError(NotImplementedError):
-    """真实微调尚未接入。"""
+    """旧版 FineTuner 门面的占位错误；真实执行请使用对应 Job。"""
 
 
 class FullFineTuneNotImplementedError(FineTuneNotImplementedError):
-    """真实全量微调尚未接入。"""
+    """旧版全量微调门面的占位错误；真实执行请使用 FullFineTuningJob。"""
 
 
 class EmbeddingFineTuneError(RuntimeError):
@@ -145,7 +160,7 @@ class EmbeddingFineTuneCancelled(RuntimeError):
 
 
 class EmbeddingFineTuneNotImplementedError(FineTuneNotImplementedError):
-    """真实向量微调尚未接入。"""
+    """旧版向量微调门面的占位错误；真实执行请使用 EmbeddingFineTuningJob。"""
 
 
 class InstructionFineTuneError(RuntimeError):
@@ -157,7 +172,7 @@ class InstructionFineTuneCancelled(RuntimeError):
 
 
 class InstructionFineTuneNotImplementedError(FineTuneNotImplementedError):
-    """真实指令微调尚未接入。"""
+    """旧版指令微调门面的占位错误；真实执行请使用 InstructionFineTuningJob。"""
 
 
 def model_parameter_billions(value: str | os.PathLike[str]) -> float:
@@ -252,8 +267,9 @@ class FineTuneConfig:
 class FullFineTuningJob:
     """一次全量微调任务，可由 UI QThread 调用 :meth:`run`。
 
-    Mock 模式会模拟全参数训练的巨大显存与时间开销；Real 模式只保留
-    接口骨架，明确抛 ``NotImplementedError``。
+    Mock 模式会模拟全参数训练的巨大显存与时间开销；Real 模式通过重型训练
+    DLC 的 ``heavy_worker.py --task full_finetune`` 用 transformers.Trainer
+    训练并保存完整模型。
     """
 
     base_model_path: str
@@ -264,6 +280,17 @@ class FullFineTuningJob:
     mode: str = MODE_MOCK
     duration_seconds: float = DEFAULT_DURATION_SECONDS
     simulated_file_bytes: int = SIMULATED_FILE_BYTES
+    force_real: bool = False
+    dlc_path: str = ""
+    python_executable: str = ""
+    runtime_manager: Any | None = field(
+        default=None, repr=False, compare=False
+    )
+    batch_size: int = 1
+    max_length: int = 2048
+    precision: str = "auto"
+    emergency_brake: bool = True
+    stall_timeout_seconds: float | None = None
 
     def run(
         self,
@@ -298,8 +325,16 @@ class FullFineTuningJob:
         mode = str(self.mode or MODE_MOCK).lower()
         if mode not in (MODE_MOCK, MODE_REAL):
             raise FullFineTuneError(f"未知全量微调模式：{self.mode}")
-        if mode == MODE_REAL:
-            self._run_real(source, learning_rate, epochs)
+        if mode == MODE_REAL or bool(self.force_real):
+            return self._run_real(
+                source,
+                dataset_root,
+                output_dir,
+                learning_rate,
+                epochs,
+                on_progress=on_progress,
+                cancel_event=cancel_event,
+            )
 
         try:
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -321,28 +356,53 @@ class FullFineTuningJob:
         )
 
     def _run_real(
-        self, source: Path, learning_rate: float, epochs: int
-    ) -> None:
-        """真实全量微调接口预留。
-
-        真实实现需要：
-        1. 引入 ``transformers.Trainer`` / ``TrainingArguments``；
-        2. 引入 DeepSpeed ZeRO-2/3 或 PyTorch FSDP，处理多卡分片；
-        3. 显式选择 fp16 或 bf16 混合精度，并配置 loss scaling；
-        4. 开启 gradient checkpointing 以降低激活显存；
-        5. 使用 AdamW（权重/梯度/一阶二阶矩）与学习率 warmup；
-        6. 训练后合并分片、导出 HF 权重，再转换为 GGUF。
-
-        当前安装包不携带 torch/transformers/DeepSpeed，也没有 80GB
-        级训练卡，因此明确抛 NotImplementedError。
-        """
-        raise FullFineTuneNotImplementedError(
-            "真实全量微调需要 transformers.Trainer + DeepSpeed/FSDP，"
-            "并需要处理 fp16/bf16 混合精度与梯度累积；"
-            "通常需要 80GB 以上显存的 A100/H100 集群。"
-            "当前版本尚未接入，将在未来版本支持。"
-            f"（base={source.name}, lr={format_learning_rate(learning_rate)}, "
-            f"epochs={epochs}）"
+        self,
+        source: Path,
+        dataset_root: Path,
+        output_dir: Path,
+        learning_rate: float,
+        epochs: int,
+        *,
+        on_progress: Callable[[int, str], None] | None,
+        cancel_event: threading.Event | None,
+    ) -> Path:
+        """通过重型 DLC 的 heavy_worker.py 执行真实全量微调。"""
+        config = HeavyTrainingConfig(
+            task="full_finetune",
+            model_path=str(source),
+            dataset_dir=str(dataset_root),
+            output_dir=str(output_dir),
+            epochs=int(epochs),
+            learning_rate=float(learning_rate),
+            batch_size=int(self.batch_size),
+            max_length=int(self.max_length),
+            precision=str(self.precision or "auto"),
+        )
+        info = (
+            f"[INFO] model={source} | dataset={dataset_root} | "
+            f"epochs={epochs} | lr={learning_rate:g} | "
+            f"precision={self.precision} | batch_size={self.batch_size}"
+        )
+        return execute_heavy_task(
+            config,
+            dlc_path=self.dlc_path,
+            python_executable=self.python_executable,
+            runtime_manager=self.runtime_manager,
+            on_progress=on_progress,
+            cancel_event=cancel_event,
+            label="全量微调",
+            start_message="正在启动真实全量微调…",
+            info_message=info,
+            validate_output=lambda root: validate_causal_model_output(
+                root,
+                label="全量微调",
+                error_cls=FullFineTuneError,
+            ),
+            error_cls=FullFineTuneError,
+            cancel_cls=FullFineTuneCancelled,
+            output_dir=output_dir,
+            emergency_brake=self.emergency_brake,
+            stall_timeout_seconds=self.stall_timeout_seconds,
         )
 
     def _run_mock(
@@ -547,7 +607,8 @@ class EmbeddingFineTuningJob:
     """一次向量微调任务，可由 UI QThread 调用 :meth:`run`。
 
     Mock 模式模拟文本抽取、三元组/正负样本构建与 Cosine Similarity Loss；
-    Real 模式只保留 sentence-transformers 接口骨架。
+    Real 模式通过重型训练 DLC 的 ``heavy_worker.py --task embedding`` 使用
+    sentence-transformers 训练并保存可加载的向量模型目录。
     """
 
     base_embedding_model: str
@@ -558,6 +619,15 @@ class EmbeddingFineTuningJob:
     mode: str = MODE_MOCK
     duration_seconds: float = EMBEDDING_DURATION_SECONDS
     simulated_file_bytes: int = EMBEDDING_SIMULATED_FILE_BYTES
+    force_real: bool = False
+    dlc_path: str = ""
+    python_executable: str = ""
+    runtime_manager: Any | None = field(
+        default=None, repr=False, compare=False
+    )
+    learning_rate: float = 2e-5
+    emergency_brake: bool = True
+    stall_timeout_seconds: float | None = None
 
     def run(
         self,
@@ -605,8 +675,16 @@ class EmbeddingFineTuningJob:
             raise EmbeddingFineTuneError(
                 f"未知向量微调模式：{self.mode}"
             )
-        if mode == MODE_REAL:
-            self._run_real(source, batch_size, epochs)
+        if mode == MODE_REAL or bool(self.force_real):
+            return self._run_real(
+                source,
+                dataset_root,
+                output_dir,
+                batch_size,
+                epochs,
+                on_progress=on_progress,
+                cancel_event=cancel_event,
+            )
 
         try:
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -630,28 +708,51 @@ class EmbeddingFineTuningJob:
         )
 
     def _run_real(
-        self, source: Path, batch_size: int, epochs: int
-    ) -> None:
-        """真实向量微调接口预留。
-
-        推荐实现：
-        1. ``SentenceTransformer(base_model)`` 加载 BGE-M3 / bge-large 等；
-        2. 从语料构建 ``InputExample(texts=[anchor, positive])`` 样本对；
-        3. 使用 ``MultipleNegativesRankingLoss``（batch 内负样本）或
-           ``CosineSimilarityLoss``（显式正负对）；
-        4. 用 ``InformationRetrievalEvaluator`` 评估 Recall@k / MRR；
-        5. 保存 ``SentenceTransformer`` 权重，并接入本地知识库检索。
-
-        当前安装包不携带 sentence-transformers/torch，也没有真实语料标注，
-        因此明确抛 NotImplementedError。
-        """
-        raise EmbeddingFineTuneNotImplementedError(
-            "真实向量微调通常使用 sentence-transformers 的 "
-            "SentenceTransformer + MultipleNegativesRankingLoss"
-            "（或 CosineSimilarityLoss），需要构造 anchor/positive 样本对"
-            "并处理 in-batch negatives；当前版本尚未接入，将在未来版本支持。"
-            f"（base={source.name}, batch_size={batch_size}, "
-            f"epochs={epochs}）"
+        self,
+        source: Path,
+        dataset_root: Path,
+        output_dir: Path,
+        batch_size: int,
+        epochs: int,
+        *,
+        on_progress: Callable[[int, str], None] | None,
+        cancel_event: threading.Event | None,
+    ) -> Path:
+        """通过重型 DLC 的 heavy_worker.py 执行真实向量微调。"""
+        config = HeavyTrainingConfig(
+            task="embedding",
+            base_embedding_model=str(source),
+            dataset_dir=str(dataset_root),
+            output_dir=str(output_dir),
+            batch_size=int(batch_size),
+            epochs=int(epochs),
+            learning_rate=float(self.learning_rate),
+        )
+        info = (
+            f"[INFO] base_embedding_model={source} | "
+            f"dataset={dataset_root} | batch_size={batch_size} | "
+            f"epochs={epochs} | lr={self.learning_rate:g}"
+        )
+        return execute_heavy_task(
+            config,
+            dlc_path=self.dlc_path,
+            python_executable=self.python_executable,
+            runtime_manager=self.runtime_manager,
+            on_progress=on_progress,
+            cancel_event=cancel_event,
+            label="向量微调",
+            start_message="正在启动真实向量微调…",
+            info_message=info,
+            validate_output=lambda root: validate_embedding_output(
+                root,
+                label="向量微调",
+                error_cls=EmbeddingFineTuneError,
+            ),
+            error_cls=EmbeddingFineTuneError,
+            cancel_cls=EmbeddingFineTuneCancelled,
+            output_dir=output_dir,
+            emergency_brake=self.emergency_brake,
+            stall_timeout_seconds=self.stall_timeout_seconds,
         )
 
     def _run_mock(
@@ -858,7 +959,10 @@ class InstructionFineTuningJob:
     """一次指令微调任务，可由 UI QThread 调用 :meth:`run`。
 
     Mock 模式模拟指令格式化、LoRA 适配器注入与 CrossEntropy Loss；
-    Real 模式只保留 transformers.Trainer + peft 接口骨架。
+    Real 模式在强制真实模式或显式指定 ``mode=real`` 时，调用重型训练
+    DLC 的 ``python_env\\python.exe`` 执行 ``heavy_worker.py`` 完成真实
+    LoRA 训练。缺少 DLC、``python_env`` 或 ``heavy_worker.py`` 时明确报错，
+    不会静默回退到 Mock。
     """
 
     base_model_path: str
@@ -870,6 +974,17 @@ class InstructionFineTuningJob:
     mode: str = MODE_MOCK
     duration_seconds: float = INSTRUCTION_DURATION_SECONDS
     simulated_file_bytes: int = INSTRUCTION_SIMULATED_FILE_BYTES
+    force_real: bool = False
+    dlc_path: str = ""
+    python_executable: str = ""
+    runtime_manager: Any | None = field(
+        default=None, repr=False, compare=False
+    )
+    batch_size: int = 1
+    max_length: int = 2048
+    load_in_4bit: bool = False
+    emergency_brake: bool = True
+    stall_timeout_seconds: float | None = None
 
     def run(
         self,
@@ -908,6 +1023,12 @@ class InstructionFineTuningJob:
         epochs = int(self.epochs)
         if not 1 <= epochs <= 100:
             raise InstructionFineTuneError("epochs 必须在 1 和 100 之间")
+        batch_size = int(self.batch_size)
+        if batch_size <= 0:
+            raise InstructionFineTuneError("batch_size 必须大于 0")
+        max_length = int(self.max_length)
+        if max_length <= 0:
+            raise InstructionFineTuneError("max_length 必须大于 0")
 
         output_dir = Path(self.output_dir).expanduser()
         if output_dir.exists() and not output_dir.is_dir():
@@ -920,8 +1041,20 @@ class InstructionFineTuningJob:
             raise InstructionFineTuneError(
                 f"未知指令微调模式：{self.mode}"
             )
-        if mode == MODE_REAL:
-            self._run_real(source, lora_rank, learning_rate, epochs)
+        real_requested = mode == MODE_REAL or bool(self.force_real)
+        if real_requested:
+            return self._run_real(
+                source,
+                dataset_root,
+                output_dir,
+                lora_rank,
+                learning_rate,
+                epochs,
+                batch_size=batch_size,
+                max_length=max_length,
+                on_progress=on_progress,
+                cancel_event=cancel_event,
+            )
 
         try:
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -945,33 +1078,234 @@ class InstructionFineTuningJob:
             cancel_event=cancel_event,
         )
 
+    @staticmethod
+    def _find_worker(root: Path) -> Path | None:
+        for candidate in (
+            root / TRAINER_WORKER_NAME,
+            root / "heavy_worker.py",
+            root / PYTHON_ENV_DIR / TRAINER_WORKER_NAME,
+            root / PYTHON_ENV_DIR / "heavy_worker.py",
+        ):
+            if candidate.is_file():
+                return candidate
+        return None
+
+    def _resolve_dlc_root(self) -> Path:
+        if str(self.dlc_path).strip():
+            root = Path(self.dlc_path).expanduser()
+            if not root.is_dir():
+                raise InstructionFineTuneError(
+                    f"重型训练 DLC 目录不存在：{root}"
+                )
+            return root
+        runtime = self.runtime_manager or RuntimeManager()
+        try:
+            status = runtime.detect()
+        except Exception as exc:  # noqa: BLE001
+            raise InstructionFineTuneError(
+                f"检测重型训练 DLC 失败：{exc}"
+            ) from exc
+        if status.engine_dir is not None and status.heavy_training:
+            return Path(status.engine_dir)
+        if status.installed:
+            raise InstructionFineTuneError(
+                "真实指令微调需要重型训练 DLC，但当前安装的 DLC 不包含 "
+                "python_env / heavy_worker.py。请导入包含重型训练引擎的 "
+                "DLC 后再试。"
+            )
+        raise InstructionFineTuneError(
+            "未找到重型训练 DLC。请先导入包含 python_env\\python.exe 与 "
+            "heavy_worker.py 的重型训练 DLC，再执行真实指令微调。"
+        )
+
+    @staticmethod
+    def _adapter_snapshot(root: Path) -> dict[str, tuple[int, int]]:
+        snapshot: dict[str, tuple[int, int]] = {}
+        for name in (
+            "adapter_config.json",
+            "adapter_model.safetensors",
+            "adapter_model.bin",
+        ):
+            path = root / name
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            snapshot[name] = (int(stat.st_mtime_ns), int(stat.st_size))
+        return snapshot
+
     def _run_real(
         self,
         source: Path,
+        dataset_root: Path,
+        output_dir: Path,
         lora_rank: int,
         learning_rate: float,
         epochs: int,
-    ) -> None:
-        """真实指令微调接口预留。
+        *,
+        batch_size: int,
+        max_length: int,
+        on_progress: Callable[[int, str], None] | None,
+        cancel_event: threading.Event | None,
+    ) -> Path:
+        """调用 DLC 独立 Python 环境执行真实 LoRA 训练。"""
+        if not source.is_dir():
+            raise InstructionFineTuneError(
+                "真实指令微调需要 HuggingFace 模型目录（包含 config.json "
+                f"与权重文件），不能直接使用单个权重文件：{source}"
+            )
+        dlc_root = self._resolve_dlc_root()
+        python_override = str(self.python_executable or "").strip()
+        if python_override:
+            python_path = Path(python_override).expanduser()
+            if not python_path.is_file():
+                raise InstructionFineTuneError(
+                    f"指定的 DLC Python 不存在：{python_path}"
+                )
+        else:
+            python_path = dlc_root / PYTHON_ENV_DIR / "python.exe"
+            if not python_path.is_file():
+                raise InstructionFineTuneError(
+                    "缺少重型训练 Python 环境（python_env\\python.exe），"
+                    "请导入包含 python_env 的完整重型训练 DLC 后再试。"
+                )
+        worker = self._find_worker(dlc_root)
+        if worker is None:
+            raise InstructionFineTuneError(
+                "缺少训练脚本 heavy_worker.py，请导入包含该文件的重型训练 "
+                "DLC 后再试。"
+            )
 
-        推荐实现：
-        1. ``transformers`` 加载 base model + tokenizer，并应用 chat template；
-        2. ``peft.LoraConfig(r=rank, lora_alpha=..., target_modules=[...])``；
-        3. ``get_peft_model(model, lora_config)`` 冻结基座权重；
-        4. ``transformers.Trainer`` + ``DataCollatorForSeq2Seq`` 训练；
-        5. 可选 bitsandbytes 4-bit NF4（QLoRA）降低显存；
-        6. 保存/合并 adapter，再转换为 GGUF 部署。
-
-        当前安装包不携带 torch/transformers/peft，也没有真实指令数据标注，
-        因此明确抛 NotImplementedError。
-        """
-        raise InstructionFineTuneNotImplementedError(
-            "真实指令微调通常使用 transformers.Trainer + peft 的 "
-            "LoraConfig / get_peft_model，并可选 bitsandbytes 4-bit "
-            "QLoRA 加载；当前版本尚未接入，将在未来版本支持。"
-            f"（base={source.name}, rank={lora_rank}, "
-            f"lr={format_learning_rate(learning_rate)}, epochs={epochs}）"
+        try:
+            output_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise InstructionFineTuneError(
+                f"无法创建输出目录：{output_dir}（{exc}）"
+            ) from exc
+        before = self._adapter_snapshot(output_dir)
+        self._emit(
+            on_progress,
+            2,
+            "正在启动真实指令微调（LoRA）…",
         )
+        self._emit(
+            on_progress,
+            3,
+            f"[INFO] base_model={source} | dataset={dataset_root} | "
+            f"output={output_dir} | rank={lora_rank} | "
+            f"lr={format_learning_rate(learning_rate)} | epochs={epochs} | "
+            f"batch_size={batch_size} | load_in_4bit={bool(self.load_in_4bit)}",
+        )
+
+        config = HeavyTrainingConfig(
+            task="instruction",
+            model_path=str(source),
+            dataset_dir=str(dataset_root),
+            output_dir=str(output_dir),
+            lora_rank=lora_rank,
+            epochs=epochs,
+            learning_rate=learning_rate,
+            batch_size=batch_size,
+            max_length=max_length,
+            load_in_4bit=bool(self.load_in_4bit),
+        )
+        runner = HeavyTrainingRunner(
+            self.runtime_manager,
+            python_executable=python_path,
+            emergency_brake=self.emergency_brake,
+            stall_timeout_seconds=self.stall_timeout_seconds,
+        )
+        last_error = ""
+        percent = 5
+
+        def handle_line(line: str) -> None:
+            nonlocal last_error, percent
+            stripped = line.strip()
+            if not stripped:
+                return
+            if (
+                "[heavy][ERROR]" in stripped
+                or "out of memory" in stripped.lower()
+            ):
+                last_error = stripped
+            match = re.search(r"step=(\d+)/(\d+)", stripped)
+            if match:
+                step = int(match.group(1))
+                total = int(match.group(2))
+                if total > 0:
+                    percent = min(
+                        95, max(percent, 5 + int(step * 90 / total))
+                    )
+            self._emit(on_progress, percent, stripped)
+
+        try:
+            runner.run(
+                dlc_root,
+                config,
+                on_output=handle_line,
+                cancel_event=cancel_event,
+            )
+        except HeavyTrainingCancelled as exc:
+            raise InstructionFineTuneCancelled(
+                "指令微调已中止"
+            ) from exc
+        except HeavyTrainingEmergencyBrake as exc:
+            raise InstructionFineTuneError(str(exc)) from exc
+        except HeavyTrainingError as exc:
+            detail = last_error or str(exc)
+            if last_error and str(exc) not in last_error:
+                detail = f"{last_error}（{exc}）"
+            raise InstructionFineTuneError(
+                f"真实指令微调失败：{detail}"
+            ) from exc
+
+        after = self._adapter_snapshot(output_dir)
+        adapter_config = output_dir / "adapter_config.json"
+        adapter_model = next(
+            (
+                output_dir / name
+                for name in (
+                    "adapter_model.safetensors",
+                    "adapter_model.bin",
+                )
+                if (output_dir / name).is_file()
+            ),
+            None,
+        )
+        missing = []
+        if not adapter_config.is_file():
+            missing.append("adapter_config.json")
+        if adapter_model is None:
+            missing.append("adapter_model.safetensors")
+        if missing:
+            raise InstructionFineTuneError(
+                "真实训练进程已结束，但输出目录缺少 LoRA adapter 文件"
+                f"（{'、'.join(missing)}）。训练可能未正确保存，"
+                f"请检查输出目录：{output_dir}"
+            )
+        if before and after == before:
+            raise InstructionFineTuneError(
+                "真实训练进程已结束，但输出目录中的 LoRA adapter 文件没有"
+                "被更新，可能是上一次训练留下的旧文件。请检查训练日志。"
+            )
+        try:
+            config_size = adapter_config.stat().st_size
+            model_size = adapter_model.stat().st_size
+        except OSError as exc:
+            raise InstructionFineTuneError(
+                f"无法读取 LoRA adapter 文件：{exc}"
+            ) from exc
+        if config_size <= 0 or model_size <= 0:
+            raise InstructionFineTuneError(
+                "LoRA adapter 文件为空（adapter_config.json 或 "
+                "adapter_model.safetensors 大小为 0），训练未正确完成。"
+            )
+        self._emit(
+            on_progress,
+            100,
+            f"[INFO] LoRA adapter 已保存：{output_dir}",
+        )
+        return output_dir
 
     def _run_mock(
         self,
@@ -1231,7 +1565,8 @@ class FineTuner:
                 "当前硬件未达到 LoRA 微调门槛（需要中配及以上）"
             )
         raise FineTuneNotImplementedError(
-            "LoRA 微调接口已预留，真实 peft 训练将在后续版本接入"
+            "旧版 FineTuner 门面不直接执行训练；请使用实验室指令微调页面，"
+            "通过 heavy_worker.py + peft 执行真实 LoRA 训练"
         )
 
     def start_full(self, config: FullFineTuneConfig) -> Path:
@@ -1240,7 +1575,8 @@ class FineTuner:
                 "当前硬件未达到全量微调门槛（需要高配机器）"
             )
         raise FineTuneNotImplementedError(
-            "全量微调接口已预留，真实 Trainer/DeepSpeed 将在后续版本接入"
+            "旧版 FineTuner 门面不直接执行训练；请使用实验室全量微调页面，"
+            "通过 heavy_worker.py + transformers.Trainer 执行真实训练"
         )
 
     def start_vector(self, config: VectorTuneConfig) -> Path:
@@ -1249,5 +1585,6 @@ class FineTuner:
                 "当前硬件未达到向量微调门槛（需要中配及以上）"
             )
         raise FineTuneNotImplementedError(
-            "向量微调接口已预留，sentence-transformers 训练将在后续版本接入"
+            "旧版 FineTuner 门面不直接执行训练；请使用实验室向量微调页面，"
+            "通过 heavy_worker.py + sentence-transformers 执行真实训练"
         )

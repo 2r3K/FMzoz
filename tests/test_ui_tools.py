@@ -1,4 +1,4 @@
-"""V2.0.0 工具集 / 文档翻译 UI 测试（offscreen，不访问网络）。"""
+"""V2.1.0 工具集 / 文档翻译 UI 测试（offscreen，不访问网络）。"""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl  # noqa:
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox  # noqa: E402
 
-from src.core.library import LocalModel  # noqa: E402
+from src.core.library import LocalModel, LocalModelManager  # noqa: E402
 from src.core.config import AppConfig, ConfigManager  # noqa: E402
 from src.core.translation import (  # noqa: E402
     NO_MODEL_MESSAGE,
@@ -26,6 +26,7 @@ from src.core.translation import (  # noqa: E402
 )
 from src.ui.main_window import MainWindow  # noqa: E402
 from src.ui.widgets.tools_panel import DropZone, ToolsPanel  # noqa: E402
+from tests.weight_helpers import write_fake_weight  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -108,6 +109,34 @@ def _panel(engine: FakeEngine, models=()) -> ToolsPanel:
     panel = ToolsPanel(manager=FakeManager(), engine=engine)
     panel._apply_models(list(models))
     return panel
+
+
+def test_tools_scan_filters_corrupt_and_auxiliary_gguf(
+    app: QApplication, tmp_path: Path
+) -> None:
+    root = tmp_path / "models"
+    write_fake_weight(root / "Qwen2.5-7B-Instruct-Q4_K_M" / "qwen.gguf", 2048)
+    (root / "corrupt.gguf").write_bytes(b"not-gguf")
+    write_fake_weight(
+        root / "llama.cpp" / "ggml-vocab-qwen2.gguf", 2048
+    )
+    write_fake_weight(
+        root / "qwen2-vl" / "mmproj-Qwen2-VL-Q8_0.gguf", 2048
+    )
+    panel = ToolsPanel(
+        manager=LocalModelManager(base_dir=root),
+        engine=FakeEngine(),
+    )
+    panel.refresh_models()
+    _wait(
+        app,
+        lambda: not panel._scanning_models
+        and panel._scan_worker is None,
+    )
+
+    assert panel.model_combo.count() == 1
+    assert panel.model_count_label.text() == "1 个模型"
+    panel.close()
 
 
 def test_tools_navigation_switches_to_workbench(app: QApplication) -> None:

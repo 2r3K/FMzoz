@@ -20,6 +20,11 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import ConfigManager
+from .model_files import (
+    is_auxiliary_gguf,
+    is_scan_root_allowed,
+    is_valid_gguf,
+)
 from .storage import StorageManager
 
 __all__ = [
@@ -105,11 +110,22 @@ class LocalModelManager:
         self._manual_dirs: list[Path] = []
         if config is not None:
             try:
-                self._manual_dirs = [
-                    Path(item).expanduser().resolve()
-                    for item in config.load().manual_scan_dirs
-                    if item.strip()
-                ]
+                loaded_dirs = config.load().manual_scan_dirs
+                for item in loaded_dirs:
+                    if not item.strip():
+                        continue
+                    resolved = Path(item).expanduser().resolve()
+                    if not is_scan_root_allowed(resolved):
+                        continue
+                    self._manual_dirs.append(resolved)
+                if len(self._manual_dirs) != len(loaded_dirs):
+                    # 旧版本可能保存了 D:\ 之类的磁盘根目录。扫描整个盘
+                    # 既慢又会把无关文件扫进来；启动时自动清理该配置项，
+                    # 不删除用户磁盘上的任何模型文件。
+                    try:
+                        self._save_manual_dirs()
+                    except LibraryError:
+                        pass
             except Exception:  # noqa: BLE001 - 配置损坏不应阻断默认模型库
                 self._manual_dirs = []
 
@@ -151,6 +167,10 @@ class LocalModelManager:
             raise LibraryError(f"无法访问目录：{path}（{exc}）") from exc
         if not root.is_dir():
             raise LibraryError(f"目录不存在或不可访问：{root}")
+        if not is_scan_root_allowed(root):
+            raise LibraryError(
+                "不能扫描磁盘根目录，请选择具体的模型文件夹"
+            )
         return self._scan_root(root)
 
     def add_manual_dir(self, path: str | os.PathLike[str]) -> Path:
@@ -162,6 +182,10 @@ class LocalModelManager:
             raise LibraryError(f"无法访问目录：{path}（{exc}）") from exc
         if not target.is_dir():
             raise LibraryError(f"目录不存在或不可访问：{target}")
+        if not is_scan_root_allowed(target):
+            raise LibraryError(
+                "不能导入磁盘根目录，请选择具体存放 GGUF 的文件夹"
+            )
         target_key = os.path.normcase(str(target))
         if not any(
             os.path.normcase(str(item)) == target_key for item in self._manual_dirs
@@ -187,7 +211,11 @@ class LocalModelManager:
 
     def _scan_root(self, root: Path) -> list[LocalModel]:
         """扫描一个根目录的内部实现。"""
-        if not root.is_dir():
+        try:
+            root = root.expanduser().resolve()
+        except OSError:
+            return []
+        if not root.is_dir() or not is_scan_root_allowed(root):
             return []
 
         models: list[LocalModel] = []
@@ -202,12 +230,17 @@ class LocalModelManager:
             for filename in filenames:
                 if not filename.lower().endswith(".gguf"):
                     continue
+                if is_auxiliary_gguf(filename, include_projector=True):
+                    continue
                 path = current / filename
                 try:
                     if not path.is_file():
                         continue
                     stat = path.stat()
+                    resolved = path.resolve()
                 except OSError:
+                    continue
+                if not is_valid_gguf(resolved):
                     continue
 
                 name, quant = self._parse_name(path, root)
@@ -218,7 +251,7 @@ class LocalModelManager:
                 models.append(
                     LocalModel(
                         name=name,
-                        path=path.resolve(),
+                        path=resolved,
                         size_bytes=int(stat.st_size),
                         modified_at=modified,
                         quant=quant,

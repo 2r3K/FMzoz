@@ -12,6 +12,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -53,6 +54,14 @@ DISCLAIMER = (
 SIGNATURE_NOTICE = (
     "由于个人开发者未购买商业数字签名证书，安装时若被 Windows Defender / 360 拦截，"
     "请添加信任或点击‘仍要运行’。"
+)
+LAB_FORCE_REAL_HINT = (
+    "勾选后，实验室功能将不再自动降级为模拟演示。如果硬件或 DLC 不足，"
+    "将提示并以真实模式尝试执行（可能失败或非常慢）。"
+)
+LAB_EMERGENCY_BRAKE_HINT = (
+    "开启后，实验室真实任务若长时间无输出或卡死，将自动强行中断，"
+    "防止电脑假死。关闭后适合配置充足但担心偶发卡顿导致任务被误中断的用户。"
 )
 
 
@@ -132,6 +141,7 @@ class SettingsPanel(QWidget):
         layout.addWidget(self._build_path_card())
         layout.addWidget(self._build_source_card())
         layout.addWidget(self._build_cloud_card())
+        layout.addWidget(self._build_lab_card())
 
         self.error_banner = QLabel("")
         self.error_banner.setObjectName("errorBanner")
@@ -335,6 +345,55 @@ class SettingsPanel(QWidget):
         layout.addWidget(model_hint)
         return card
 
+    def _build_lab_card(self) -> QFrame:
+        card = QFrame(self._content)
+        card.setObjectName("settingsCard")
+        card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(8)
+
+        title = QLabel("实验室设置")
+        title.setObjectName("sectionTitle")
+        layout.addWidget(title)
+
+        self.lab_force_real_checkbox = QCheckBox(
+            "关闭实验室模拟（强制真实模式）"
+        )
+        self.lab_force_real_checkbox.setObjectName(
+            "settingsForceRealCheck"
+        )
+        self.lab_force_real_checkbox.setCursor(
+            Qt.CursorShape.PointingHandCursor
+        )
+        self.lab_force_real_checkbox.stateChanged.connect(self._mark_dirty)
+        layout.addWidget(self.lab_force_real_checkbox)
+
+        hint = QLabel(LAB_FORCE_REAL_HINT)
+        hint.setObjectName("settingsHint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
+        self.lab_emergency_brake_checkbox = QCheckBox(
+            "实验室紧急卡死制动（推荐开启）"
+        )
+        self.lab_emergency_brake_checkbox.setObjectName(
+            "settingsEmergencyBrakeCheck"
+        )
+        self.lab_emergency_brake_checkbox.setCursor(
+            Qt.CursorShape.PointingHandCursor
+        )
+        self.lab_emergency_brake_checkbox.stateChanged.connect(
+            self._mark_dirty
+        )
+        layout.addWidget(self.lab_emergency_brake_checkbox)
+
+        brake_hint = QLabel(LAB_EMERGENCY_BRAKE_HINT)
+        brake_hint.setObjectName("settingsHint")
+        brake_hint.setWordWrap(True)
+        layout.addWidget(brake_hint)
+        return card
+
     def _build_about_card(self) -> QFrame:
         card = QFrame(self._content)
         card.setObjectName("settingsCard")
@@ -374,6 +433,15 @@ class SettingsPanel(QWidget):
         index = self.source_combo.findData(config.download_source)
         self.source_combo.setCurrentIndex(index if index >= 0 else 0)
         self.source_combo.blockSignals(False)
+
+        self.lab_force_real_checkbox.blockSignals(True)
+        self.lab_force_real_checkbox.setChecked(bool(config.lab_force_real))
+        self.lab_force_real_checkbox.blockSignals(False)
+        self.lab_emergency_brake_checkbox.blockSignals(True)
+        self.lab_emergency_brake_checkbox.setChecked(
+            bool(config.lab_emergency_brake)
+        )
+        self.lab_emergency_brake_checkbox.blockSignals(False)
 
         self._custom_bases = dict(config.cloud_custom_bases)
         if is_custom_provider(config.cloud_provider) and config.cloud_api_base:
@@ -677,6 +745,12 @@ class SettingsPanel(QWidget):
             cloud_custom_bases=custom_bases,
             cloud_api_key=cloud_key,
             cloud_selected_model=cloud_model,
+            lab_force_real=bool(
+                self.lab_force_real_checkbox.isChecked()
+            ),
+            lab_emergency_brake=bool(
+                self.lab_emergency_brake_checkbox.isChecked()
+            ),
         )
         old_path = self._config.model_save_path
         try:

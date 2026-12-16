@@ -330,7 +330,7 @@ _MODEL_DB: tuple[_ModelSpec, ...] = (
         description="推理蒸馏模型，数学与代码推理较强",
         model_license="MIT",
     ),
-    # ---------- 以下为 V2.0.0 扩展目录：更多尺寸 / 量化 / 场景 ----------
+    # ---------- 以下为 V2.1.0 扩展目录：更多尺寸 / 量化 / 场景 ----------
     _ModelSpec(
         key="qwen2.5-coder-1.5b-q4",
         model_name="Qwen2.5-Coder-1.5B-Instruct",

@@ -1,4 +1,4 @@
-"""V2.0.0 DLC 导入 UI、错误提示与真实量化联动测试。"""
+"""V2.1.0 DLC 导入 UI、错误提示与真实量化联动测试。"""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import time
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,12 +18,13 @@ pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from src.core.hardware import HardwareInfo  # noqa: E402
-from src.core.quantizer import QuantizerEngine  # noqa: E402
+from src.core.quantizer import QuantizableModel, QuantizerEngine  # noqa: E402
 from src.core.runtime_manager import (  # noqa: E402
     QUANTIZE_NAME,
     RuntimeManager,
 )
 from src.ui.widgets.lab_panel import (  # noqa: E402
+    ALL_IN_ONE_READY_BANNER,
     HEAVY_FAILED_BANNER,
     HEAVY_READY_BANNER,
     RUNTIME_BUTTON_TEXT,
@@ -70,7 +72,7 @@ def _engine_dir(tmp_path: Path, name: str = "FMzozEngine") -> Path:
         json.dumps(
             {
                 "name": "FMzoz Test Engine DLC",
-                "version": "2.0.0-test",
+                "version": "2.1.0-test",
                 "components": ["llama.cpp", "python_runtime"],
             }
         ),
@@ -92,6 +94,37 @@ def _heavy_engine_dir(tmp_path: Path) -> Path:
     (engine / "python_env" / "python.exe").write_bytes(b"MZpy")
     (engine / "trainer_worker.py").write_text(
         "print('heavy')\n", encoding="utf-8"
+    )
+    return engine
+
+
+def _all_in_one_engine_dir(tmp_path: Path) -> Path:
+    engine = _engine_dir(tmp_path, name="AllInOneEngineDLC")
+    (engine / "python_env").mkdir(exist_ok=True)
+    (engine / "python_env" / "python.exe").write_bytes(b"MZpy")
+    (engine / "heavy_worker.py").write_text(
+        "print('worker')\n", encoding="utf-8"
+    )
+    (engine / "heavy_task.py").write_text(
+        "print('tasks')\n", encoding="utf-8"
+    )
+    (engine / "runtime_manifest.json").write_text(
+        json.dumps(
+            {
+                "name": "FMzoz All-in-One Test DLC",
+                "version": "2.3.1-test",
+                "type": "all_in_one",
+                "capabilities": ["quantize", "train"],
+                "components": [
+                    "llama-quantize.exe",
+                    "llama.cpp",
+                    "python_env",
+                    "heavy_worker.py",
+                    "heavy_task.py",
+                ],
+            }
+        ),
+        encoding="utf-8",
     )
     return engine
 
@@ -142,6 +175,13 @@ def test_import_button_helper_and_ready_state(
     assert panel.runtime_button.text() == RUNTIME_INSTALLED_TEXT
     assert panel.runtime_button.isEnabled() is False
     assert "导入成功" in panel.runtime_status_label.text()
+    assert panel.runtime_manifest_label.isHidden() is False
+    manifest_text = panel.runtime_manifest_label.text()
+    assert "2.1.0-test" in manifest_text
+    assert "llama.cpp" in manifest_text
+    assert "python_runtime" in manifest_text
+    assert "真实 GGUF 量化" in manifest_text
+    assert "Python 转换/训练环境" in manifest_text
     state = json.loads(manager.state_path.read_text(encoding="utf-8"))
     assert Path(state["engine_dir"]) == engine.resolve()
     panel.close()
@@ -284,6 +324,7 @@ def test_unload_requires_confirmation_and_keeps_dlc(
     assert manager.detect().reason.startswith("真实引擎已卸载")
     assert panel.runtime_unload_button.isHidden() is True
     assert panel.runtime_button.text() == RUNTIME_BUTTON_TEXT
+    assert panel.runtime_manifest_label.isHidden() is True
     assert panel.capability_label.text() == RUNTIME_MISSING_BANNER
     assert (engine / QUANTIZE_NAME).is_file()
     panel.close()
@@ -303,7 +344,7 @@ def test_real_quantization_uses_imported_dlc_executable(
     def fake_runner(command, **kwargs):
         calls.append(list(command))
         Path(command[2]).parent.mkdir(parents=True, exist_ok=True)
-        Path(command[2]).write_bytes(b"GGUF-real-quant")
+        Path(command[2]).write_bytes(b"GGUF" + b"\x00" * 4092)
         return SimpleNamespace(
             returncode=0,
             stdout="llama_model_quantize: done",
@@ -321,8 +362,10 @@ def test_real_quantization_uses_imported_dlc_executable(
     panel.show_quantizer()
     panel.scan_models()
     app.processEvents()
-    assert panel.model_table.rowCount() == 1
-    panel.model_table.selectRow(0)
+    assert panel.model_combo.count() == 2
+    panel.model_combo.setCurrentIndex(
+        panel.model_combo.findData(str(model))
+    )
     output = tmp_path / "quantized-output"
     panel.output_edit.setText(str(output))
     app.processEvents()
@@ -332,13 +375,53 @@ def test_real_quantization_uses_imported_dlc_executable(
 
     result = panel.last_output
     assert result == output / "model-f16-Q4_K_M.gguf"
-    assert result.read_bytes() == b"GGUF-real-quant"
+    assert result.read_bytes() == b"GGUF" + b"\x00" * 4092
     assert calls
     assert calls[0][0] == str(engine / QUANTIZE_NAME)
     log = panel.log_edit.toPlainText()
     assert "真实引擎 DLC 工具链" in log
     assert "真实模式" in log
     assert "真实量化完成" in log
+    panel.close()
+
+
+def test_heavy_training_dlc_without_quantize_tool_fails_explicitly(
+    app: QApplication, tmp_path: Path
+) -> None:
+    def fake_runner(command, **kwargs):
+        return SimpleNamespace(
+            returncode=0, stdout="True\n", stderr=""
+        )
+
+    manager = _manager(tmp_path, fake_runner)
+    panel = _panel(tmp_path, manager)
+    engine = _heavy_engine_dir(tmp_path)
+    (engine / QUANTIZE_NAME).unlink()
+    assert panel.import_runtime_dir(str(engine)) is True
+    app.processEvents()
+
+    model = QuantizableModel(
+        name="model-f16",
+        path=_write(
+            tmp_path / "models" / "model-f16.gguf",
+            b"GGUF-f16" + b"\x00" * 4092,
+        ),
+        size_bytes=4096,
+        file_format=".gguf",
+        modified_at=datetime.now(),
+    )
+    panel._selected_model = model
+    panel.output_edit.setText(str(tmp_path / "quantized-output"))
+    panel.start_quantization()
+    app.processEvents()
+
+    log = panel.log_edit.toPlainText()
+    assert panel._worker is None
+    assert "缺少 llama-quantize.exe" in log
+    assert "不会伪造成功" in log
+    assert "真实量化完成" not in log
+    assert panel.success_label.text().startswith("❌")
+    assert panel.success_label.isHidden() is False
     panel.close()
 
 
@@ -400,6 +483,67 @@ def test_heavy_environment_failure_shows_warning(
     assert panel.runtime_button.text().startswith("📂 重新导入")
     assert captured and "重型训练环境校验失败" in captured[0]
     assert "torch" in captured[0]
+    panel.close()
+
+
+def test_all_in_one_dlc_shows_all_components_and_banner(
+    app: QApplication, tmp_path: Path
+) -> None:
+    def fake_runner(command, **kwargs):
+        return SimpleNamespace(
+            returncode=0, stdout="True\n", stderr=""
+        )
+
+    manager = _manager(tmp_path, fake_runner)
+    panel = _panel(tmp_path, manager)
+    engine = _all_in_one_engine_dir(tmp_path)
+    app.processEvents()
+
+    assert panel.import_runtime_dir(str(engine)) is True
+    app.processEvents()
+
+    status = manager.detect()
+    assert status.all_in_one is True
+    assert status.llama_quantize == engine / QUANTIZE_NAME
+    assert status.heavy_training is True
+    assert status.heavy_verified is True
+    assert panel.capability_label.text() == ALL_IN_ONE_READY_BANNER
+    assert panel.mode_badge.text() == "ALL-IN-ONE · TIER HIGH"
+    manifest_text = panel.runtime_manifest_label.text()
+    assert "全能 DLC" in manifest_text
+    for component in (
+        "llama-quantize.exe",
+        "python_env",
+        "heavy_worker.py",
+        "heavy_task.py",
+    ):
+        assert component in manifest_text
+    panel.close()
+
+
+def test_all_in_one_missing_component_shows_specific_error(
+    app: QApplication, tmp_path: Path, monkeypatch
+) -> None:
+    captured: list[tuple[str, str]] = []
+
+    def fake_warning(parent, title, text):
+        captured.append((title, text))
+
+    monkeypatch.setattr(QMessageBox, "warning", fake_warning)
+    manager = _manager(tmp_path, lambda command, **kwargs: SimpleNamespace(
+        returncode=0, stdout="True\n", stderr=""
+    ))
+    panel = _panel(tmp_path, manager)
+    engine = _all_in_one_engine_dir(tmp_path)
+    (engine / QUANTIZE_NAME).unlink()
+    app.processEvents()
+
+    assert panel.import_runtime_dir(str(engine)) is False
+    app.processEvents()
+
+    assert captured
+    assert "全能 DLC 缺少核心组件" in captured[0][1]
+    assert "llama-quantize.exe" in captured[0][1]
     panel.close()
 
 

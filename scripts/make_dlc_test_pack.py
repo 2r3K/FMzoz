@@ -6,7 +6,7 @@ r"""生成用于 UI 联调的 Mock DLC 测试包。
 
 默认输出::
 
-    dist/FMzoz_v2.0.0_win64_engine_DLC_Test.zip
+    dist/FMzoz_v2.3.2_win64_engine_DLC_Test.zip
 
 注意：包内的 llama-quantize.exe 与 python_runtime 都是**占位文件**，
 只能用于验证 DLC 导入流程，不能执行真实量化或训练。
@@ -25,12 +25,14 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TARGET = (
     ROOT
     / "dist"
-    / "FMzoz_v2.0.0_win64_engine_DLC_Test.zip"
+    / "FMzoz_v2.3.2_win64_engine_DLC_Test.zip"
 )
 DLC_FOLDER = "FMzozEngineDLC_Test"
 MANIFEST = {
     "name": "FMzoz Real Engine DLC (Test)",
-    "version": "2.0.0-test",
+    "version": "2.3.2-test",
+    "type": "quantize",
+    "capabilities": ["quantize"],
     "components": [
         "llama.cpp",
         "python_runtime",
@@ -38,6 +40,7 @@ MANIFEST = {
         "transformers",
         "peft",
         "bitsandbytes",
+        "sentence-transformers",
     ],
     "description": (
         "Mock DLC for FMzoz import-flow testing. "

@@ -1,4 +1,4 @@
-"""V2.0.0 全量微调 UI：红色警告、默认参数、Mock 日志与真实模式测试。"""
+"""V2.1.0 全量微调 UI：红色警告、默认参数、Mock 日志与真实模式测试。"""
 
 from __future__ import annotations
 
@@ -152,7 +152,7 @@ def test_mock_full_finetune_logs_start_with_hardware_probe(
     panel.close()
 
 
-def test_high_tier_full_finetune_reports_not_implemented(
+def test_high_tier_without_heavy_dlc_keeps_mock_full_finetune(
     app: QApplication, tmp_path: Path
 ) -> None:
     panel, model, dataset, output = _setup(
@@ -175,18 +175,22 @@ def test_high_tier_full_finetune_reports_not_implemented(
     panel.full_dataset_edit.setText(str(dataset))
     panel.full_output_edit.setText(str(output))
     app.processEvents()
-    assert panel.full_mode_badge.text() == "REAL MODE · TIER HIGH"
 
     panel.full_start_button.click()
-    _wait(app, lambda: panel._full_worker is None)
+    _wait(
+        app,
+        lambda: panel.full_last_output is not None
+        and panel._full_worker is None,
+    )
 
-    assert panel.full_last_output is None
+    result = panel.full_last_output
+    assert result is not None
+    assert result.is_file()
+    assert result.suffix == ".gguf"
     log = panel.full_log_edit.toPlainText()
-    assert "transformers.Trainer" in log
-    assert "DeepSpeed" in log
-    assert "fp16" in log and "bf16" in log
-    assert panel.full_success_label.isHidden() is False
-    assert "失败" in panel.full_success_label.text()
+    assert "MOCK mode" in log
+    assert "Full fine-tuning simulated successfully" in log
+    assert "失败" not in panel.full_success_label.text()
     panel.close()
 
 

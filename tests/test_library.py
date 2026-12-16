@@ -9,18 +9,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.core.config import ConfigManager
+from src.core.config import AppConfig, ConfigManager
 from src.core.library import (
     LibraryError,
     LocalModelManager,
     UnsafeDeleteError,
 )
+from tests.weight_helpers import write_fake_weight
 
 
 def _write(path: Path, size: int) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"x" * size)
-    return path
+    return write_fake_weight(path, size)
 
 
 def test_scan_missing_root_returns_empty(tmp_path: Path) -> None:
@@ -83,6 +82,47 @@ def test_scan_skips_part_files_and_hidden_cache(tmp_path: Path) -> None:
 
     assert len(models) == 1
     assert models[0].path.name == "qwen.gguf"
+
+
+def test_scan_rejects_corrupt_and_auxiliary_gguf(tmp_path: Path) -> None:
+    root = tmp_path / "models"
+    _write(root / "Qwen2.5-7B-Q4_K_M" / "qwen.gguf", 2048)
+    (root / "corrupt.gguf").write_bytes(b"NOT-A-GGUF" * 16)
+    _write(root / "llama.cpp" / "ggml-vocab-qwen2.gguf", 2048)
+    _write(root / "qwen2-vl" / "mmproj-Qwen2-VL-Q8_0.gguf", 2048)
+
+    models = LocalModelManager(base_dir=root).scan()
+
+    assert [model.path.name for model in models] == ["qwen.gguf"]
+
+
+def test_manual_scan_rejects_drive_root(tmp_path: Path) -> None:
+    manager = LocalModelManager(base_dir=tmp_path / "models")
+    drive_root = Path(tmp_path.anchor)
+
+    with pytest.raises(LibraryError, match="磁盘根目录"):
+        manager.manual_scan_dir(drive_root)
+    with pytest.raises(LibraryError, match="磁盘根目录"):
+        manager.add_manual_dir(drive_root)
+
+
+def test_drive_root_is_removed_from_saved_manual_dirs(
+    tmp_path: Path,
+) -> None:
+    default_root = tmp_path / "default"
+    external = tmp_path / "external"
+    external.mkdir()
+    config = ConfigManager(tmp_path / "settings.json")
+    config.save(
+        AppConfig(
+            manual_scan_dirs=[str(Path(tmp_path.anchor)), str(external)]
+        )
+    )
+
+    manager = LocalModelManager(base_dir=default_root, config=config)
+
+    assert manager.manual_dirs == (external.resolve(),)
+    assert config.load().manual_scan_dirs == [str(external.resolve())]
 
 
 def test_scan_supports_storage_manager(tmp_path: Path) -> None:

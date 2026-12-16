@@ -1,4 +1,4 @@
-"""V2.0.0 文档翻译纯逻辑测试。"""
+"""V2.1.0 文档翻译纯逻辑测试。"""
 
 from __future__ import annotations
 

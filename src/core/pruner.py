@@ -1,12 +1,14 @@
-r"""实验室模型剪枝：Mock 任务 + 真实接口预留。
+r"""实验室模型剪枝：Mock 任务 + 重型 DLC 真实训练。
 
 - Mock：低/中配机器，12 秒模拟权重分析、重要性评分、剪除连接与重新打包，
   终端输出层数、被移除参数数量、精度警告，最后写 48 KB 占位 GGUF；
-- Real：高配机器预留 Neural Compressor / torch.nn.utils.prune 接口；
-  当前明确抛 NotImplementedError，绝不伪造剪枝成功。
+- Real：通过重型 DLC 的 ``heavy_worker.py --task prune`` 执行真实剪枝。
+  对全部 ``torch.nn.Linear`` 使用 ``torch.nn.utils.prune`` 的
+  l1_unstructured / magnitude / random 方法，输出剪除参数数量与实际稀疏度并
+  保存模型；结束后建议继续微调恢复精度。缺少依赖时中文报错，绝不回退 Mock。
 
-真实实现通常需要 torch、transformers、datasets、accelerate，
-并需要校准数据与后续微调来恢复精度。
+真实剪枝通常需要 torch、transformers，并可选安装 neural-compressor；
+剪枝后建议再用本实验室的微调模块做恢复训练。
 """
 
 from __future__ import annotations
@@ -16,9 +18,14 @@ import re
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from .capability import FEATURE_PRUNE, CapabilityManager
+from .heavy_runner import HeavyTrainingConfig
+from .heavy_task import (
+    execute_heavy_task,
+    validate_causal_model_output,
+)
 
 __all__ = [
     "DEFAULT_SPARSITY",
@@ -70,7 +77,7 @@ class PruningCancelled(RuntimeError):
 
 
 class PruneNotImplementedError(NotImplementedError):
-    """真实剪枝尚未接入。"""
+    """旧版 Pruner 门面的占位错误；真实执行请使用 PruningJob。"""
 
 
 @dataclass(frozen=True)
@@ -96,6 +103,15 @@ class PruningJob:
     mode: str = MODE_MOCK
     duration_seconds: float = DEFAULT_DURATION_SECONDS
     simulated_file_bytes: int = SIMULATED_FILE_BYTES
+    force_real: bool = False
+    dlc_path: str = ""
+    python_executable: str = ""
+    runtime_manager: Any | None = field(
+        default=None, repr=False, compare=False
+    )
+    precision: str = "auto"
+    emergency_brake: bool = True
+    stall_timeout_seconds: float | None = None
 
     def run(
         self,
@@ -122,10 +138,17 @@ class PruningJob:
             raise PruningError(f"无法创建输出目录：{output_dir}（{exc}）") from exc
 
         mode = str(self.mode or MODE_MOCK).lower()
-        if mode == MODE_REAL:
-            self._run_real(source, method, sparsity)
         if mode not in (MODE_MOCK, MODE_REAL):
             raise PruningError(f"未知剪枝模式：{self.mode}")
+        if mode == MODE_REAL or bool(self.force_real):
+            return self._run_real(
+                source,
+                output_dir,
+                method,
+                sparsity,
+                on_progress=on_progress,
+                cancel_event=cancel_event,
+            )
 
         percent = int(round(sparsity * 100))
         name = self._safe_name(
@@ -143,25 +166,48 @@ class PruningJob:
         )
 
     def _run_real(
-        self, source: Path, method: str, sparsity: float
-    ) -> None:
-        """真实剪枝接口预留。
-
-        推荐实现：
-        1. Neural Compressor / torch.nn.utils.prune 构建稀疏掩码；
-        2. 使用校准数据集评估每层敏感度；
-        3. 结构化剪枝时同步裁剪注意力头 / FFN 通道；
-        4. 导出 GGUF（需要额外转换工具链）；
-        5. 建议配合 LoRA/全量微调恢复精度。
-
-        当前安装包不携带 torch/Neural Compressor，也没有校准流程，
-        因此明确抛 NotImplementedError。
-        """
-        raise NotImplementedError(
-            "真实剪枝需要 Neural Compressor 或 torch.nn.utils.prune，"
-            "并需要校准数据与后续微调；将在未来版本支持。"
-            f"（input={source.name}, method={method}, "
-            f"sparsity={sparsity:.0%}）"
+        self,
+        source: Path,
+        output_dir: Path,
+        method: str,
+        sparsity: float,
+        *,
+        on_progress: Callable[[int, str], None] | None,
+        cancel_event: threading.Event | None,
+    ) -> Path:
+        """通过重型 DLC 的 heavy_worker.py 执行真实剪枝。"""
+        config = HeavyTrainingConfig(
+            task="prune",
+            model_path=str(source),
+            output_dir=str(output_dir),
+            pruning_method=str(method),
+            target_sparsity=float(sparsity),
+            precision=str(self.precision or "auto"),
+        )
+        info = (
+            f"[INFO] model={source} | method={method} | "
+            f"target_sparsity={sparsity:.0%} | output={output_dir}"
+        )
+        return execute_heavy_task(
+            config,
+            dlc_path=self.dlc_path,
+            python_executable=self.python_executable,
+            runtime_manager=self.runtime_manager,
+            on_progress=on_progress,
+            cancel_event=cancel_event,
+            label="剪枝",
+            start_message="正在启动真实模型剪枝…",
+            info_message=info,
+            validate_output=lambda root: validate_causal_model_output(
+                root,
+                label="剪枝",
+                error_cls=PruningError,
+            ),
+            error_cls=PruningError,
+            cancel_cls=PruningCancelled,
+            output_dir=output_dir,
+            emergency_brake=self.emergency_brake,
+            stall_timeout_seconds=self.stall_timeout_seconds,
         )
 
     def _run_mock(
@@ -327,5 +373,6 @@ class Pruner:
                 "当前硬件未达到剪枝门槛（需要高配机器）"
             )
         raise PruneNotImplementedError(
-            "剪枝接口已预留，真实 Neural Compressor/torch 剪枝将在后续版本接入"
+            "旧版 Pruner 门面不直接执行训练；请使用实验室剪枝页面，"
+            "通过 heavy_worker.py + torch.nn.utils.prune 执行真实剪枝"
         )

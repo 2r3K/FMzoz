@@ -36,9 +36,15 @@ from src.ui.main_window import MainWindow  # noqa: E402
 from src.ui.widgets.settings_panel import (  # noqa: E402
     APP_VERSION,
     DISCLAIMER,
+    LAB_EMERGENCY_BRAKE_HINT,
+    LAB_FORCE_REAL_HINT,
     LICENSE_NAME,
     SIGNATURE_NOTICE,
     SettingsPanel,
+)
+from src.ui.widgets.lab_panel import (  # noqa: E402
+    LAB_DEMO_BANNER,
+    LAB_FORCE_REAL_BANNER,
 )
 
 
@@ -60,7 +66,7 @@ def test_settings_defaults_and_disclaimer(
 
     assert panel.source_combo.currentData() == DOWNLOAD_SOURCE_HF_MIRROR
     assert "自动检测" in panel.path_label.text()
-    assert APP_VERSION == "V2.0.0"
+    assert APP_VERSION == "V2.3.2"
     assert "FMzoz - 本地AI模型部署工具" in panel.about_label.text()
     assert APP_VERSION in panel.about_label.text()
     assert LICENSE_NAME in panel.about_label.text()
@@ -70,6 +76,91 @@ def test_settings_defaults_and_disclaimer(
     assert DISCLAIMER in labels
     assert SIGNATURE_NOTICE in labels
     panel.close()
+
+
+def test_lab_force_real_toggle_saves_and_takes_effect_immediately(
+    app: QApplication, tmp_path: Path
+) -> None:
+    manager = ConfigManager(tmp_path / "settings.json")
+    window = MainWindow(auto_scan=False, config_manager=manager)
+    checkbox = window.settings_panel.lab_force_real_checkbox
+    label_hints = " ".join(
+        label.text()
+        for label in window.settings_panel.findChildren(
+            type(window.settings_panel.about_label)
+        )
+    )
+
+    assert checkbox.isChecked() is False
+    assert LAB_FORCE_REAL_HINT in label_hints
+    assert window.lab_panel.force_real_enabled is False
+
+    checkbox.setChecked(True)
+    window.settings_panel.save()
+
+    assert manager.load().lab_force_real is True
+    assert window.lab_panel.force_real_enabled is True
+    assert window.lab_panel.capability_label.text() == (
+        LAB_FORCE_REAL_BANNER
+    )
+    assert "FORCED REAL" in window.lab_panel.mode_badge.text()
+    restored_on = SettingsPanel(manager)
+    assert restored_on.lab_force_real_checkbox.isChecked() is True
+    restored_on.close()
+
+    checkbox.setChecked(False)
+    window.settings_panel.save()
+
+    assert manager.load().lab_force_real is False
+    assert window.lab_panel.force_real_enabled is False
+    assert window.lab_panel.capability_label.text() == LAB_DEMO_BANNER
+
+    restored = SettingsPanel(manager)
+    assert restored.lab_force_real_checkbox.isChecked() is False
+    restored.close()
+    window.close()
+
+
+def test_lab_emergency_brake_toggle_saves_and_takes_effect_immediately(
+    app: QApplication, tmp_path: Path
+) -> None:
+    manager = ConfigManager(tmp_path / "settings.json")
+    window = MainWindow(auto_scan=False, config_manager=manager)
+    checkbox = window.settings_panel.lab_emergency_brake_checkbox
+    label_hints = " ".join(
+        label.text()
+        for label in window.settings_panel.findChildren(
+            type(window.settings_panel.about_label)
+        )
+    )
+
+    assert checkbox.isChecked() is True
+    assert LAB_EMERGENCY_BRAKE_HINT in label_hints
+    assert window.lab_panel.emergency_brake_enabled is True
+    assert window.lab_panel._engine.emergency_brake_enabled is True
+
+    checkbox.setChecked(False)
+    window.settings_panel.save()
+
+    assert manager.load().lab_emergency_brake is False
+    assert window.lab_panel.emergency_brake_enabled is False
+    assert window.lab_panel._engine.emergency_brake_enabled is False
+
+    restored_off = SettingsPanel(manager)
+    assert restored_off.lab_emergency_brake_checkbox.isChecked() is False
+    restored_off.close()
+
+    checkbox.setChecked(True)
+    window.settings_panel.save()
+
+    assert manager.load().lab_emergency_brake is True
+    assert window.lab_panel.emergency_brake_enabled is True
+    assert window.lab_panel._engine.emergency_brake_enabled is True
+
+    restored_on = SettingsPanel(manager)
+    assert restored_on.lab_emergency_brake_checkbox.isChecked() is True
+    restored_on.close()
+    window.close()
 
 
 def test_settings_save_preserves_manual_scan_dirs(

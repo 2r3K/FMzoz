@@ -1,4 +1,4 @@
-"""V2.0.0 向量微调 Mock 任务、参数校验与真实接口预留测试。"""
+"""V2.1.0 向量微调 Mock 任务、参数校验与真实接口预留测试。"""
 
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ def test_batch_size_and_epochs_are_reflected_in_logs(
     assert "本地知识库" in EMBEDDING_FINETUNE_GUIDE
 
 
-def test_real_mode_raises_not_implemented_with_sentence_transformers(
+def test_real_mode_without_heavy_dlc_is_reported(
     tmp_path: Path,
 ) -> None:
     model = _write(tmp_path / "bge-m3.gguf")
@@ -124,13 +124,8 @@ def test_real_mode_raises_not_implemented_with_sentence_transformers(
         duration_seconds=0.0,
     )
 
-    with pytest.raises(NotImplementedError) as caught:
+    with pytest.raises(EmbeddingFineTuneError, match="未找到重型训练 DLC"):
         job.run()
-    message = str(caught.value)
-    assert "sentence-transformers" in message
-    assert "MultipleNegativesRankingLoss" in message
-    assert "CosineSimilarityLoss" in message
-    assert "未来版本" in message
     assert not list((tmp_path / "out").glob("*.bin"))
 
 

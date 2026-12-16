@@ -1,4 +1,4 @@
-"""V2.0.0 模型剪枝 Mock 任务与参数测试。"""
+"""V2.1.0 模型剪枝 Mock 任务与参数测试。"""
 
 from __future__ import annotations
 
@@ -79,7 +79,7 @@ def test_high_sparsity_adds_extra_warning(tmp_path: Path) -> None:
     assert any("Sparsity above 80%" in line for line in logs)
 
 
-def test_real_mode_raises_not_implemented(tmp_path: Path) -> None:
+def test_real_mode_without_heavy_dlc_is_reported(tmp_path: Path) -> None:
     model = _write(tmp_path / "model.gguf")
     job = PruningJob(
         input_model_path=str(model),
@@ -90,7 +90,7 @@ def test_real_mode_raises_not_implemented(tmp_path: Path) -> None:
         duration_seconds=0.0,
     )
 
-    with pytest.raises(NotImplementedError, match="Neural Compressor"):
+    with pytest.raises(PruningError, match="未找到重型训练 DLC"):
         job.run()
 
 

@@ -145,7 +145,7 @@ def test_readme_declares_licenses() -> None:
     assert "LGPL" in readme
     assert "THIRD_PARTY_NOTICES" in readme
     assert "PySide6-Essentials" in readme
-    assert "V2.0.0" in readme
+    assert "V2.3.2" in readme
 
 
 def test_third_party_notices_exists() -> None:

@@ -1,4 +1,4 @@
-"""V2.0.0 实验室 CapabilityManager 分级与 can_run 测试。"""
+"""V2.1.0 实验室 CapabilityManager 分级与 can_run 测试。"""
 
 from __future__ import annotations
 
@@ -90,6 +90,23 @@ def test_high_tier_unlocks_all_real_features() -> None:
         FEATURE_DISTILL,
     ):
         assert manager.can_run(feature) is True
+
+
+def test_force_real_skips_hardware_gate_but_keeps_unknown_false() -> None:
+    manager = CapabilityManager(_hardware(4.0, 16.0), force_real=True)
+
+    assert manager.tier == TIER_LOW
+    assert manager.force_real is True
+    assert manager.demo_mode is False
+    assert manager.real_mode_unlocked is True
+    assert manager.hardware_can_run(FEATURE_REAL_QUANTIZE) is False
+    assert manager.can_run(FEATURE_REAL_QUANTIZE) is True
+    assert manager.can_run(FEATURE_FULL_FINETUNE) is True
+    assert manager.can_run("unknown_feature") is False
+
+    manager.set_force_real(False)
+    assert manager.can_run(FEATURE_REAL_QUANTIZE) is False
+    assert manager.demo_mode is True
 
 
 def test_thresholds_require_both_vram_and_ram() -> None:

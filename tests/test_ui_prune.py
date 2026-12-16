@@ -1,4 +1,4 @@
-"""V2.0.0 实验室模型剪枝 UI、滑块联动与终端日志测试。"""
+"""V2.1.0 实验室模型剪枝 UI、滑块联动与终端日志测试。"""
 
 from __future__ import annotations
 
@@ -142,7 +142,7 @@ def test_mock_pruning_streams_logs_and_writes_file(
     panel.close()
 
 
-def test_high_tier_real_pruning_reports_not_implemented(
+def test_high_tier_without_heavy_dlc_keeps_mock_pruning(
     app: QApplication, tmp_path: Path
 ) -> None:
     panel, model, output = _setup(tmp_path, runtime_ready=True)
@@ -165,14 +165,19 @@ def test_high_tier_real_pruning_reports_not_implemented(
     app.processEvents()
 
     panel.prune_start_button.click()
-    _wait(app, lambda: panel._prune_worker is None)
+    _wait(
+        app,
+        lambda: panel.prune_last_output is not None
+        and panel._prune_worker is None,
+    )
 
-    assert panel.prune_last_output is None
+    result = panel.prune_last_output
+    assert result is not None
+    assert result.is_file()
+    assert result.suffix == ".gguf"
     log = panel.prune_log_edit.toPlainText()
-    assert "Neural Compressor" in log
-    assert "未来版本" in log
-    assert panel.prune_success_label.isHidden() is False
-    assert "失败" in panel.prune_success_label.text()
+    assert "Pruning complete" in log
+    assert "失败" not in panel.prune_success_label.text()
     panel.close()
 
 

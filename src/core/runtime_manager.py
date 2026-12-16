@@ -20,8 +20,12 @@ DLC 命名规范
 
 - ``llama-quantize.exe``
 - ``python_runtime/`` 目录
+- ``python_env/`` + ``heavy_worker.py``（训练）
 
-可选的 ``runtime_manifest.json`` 用于记录版本、组件列表等元数据。
+``runtime_manifest.json`` 用于记录版本、组件列表等元数据。
+V2.3.1 起支持 ``type: "all_in_one"``（或 ``capabilities`` 同时包含
+``quantize`` 和 ``train``）的全能 DLC：它需要同时具备量化工具、训练 Python、
+worker 与 ``heavy_task.py``，缺任一项会在导入时明确报错。
 状态文件记录用户选择的绝对路径::
 
     %LOCALAPPDATA%\fmzoz\configs\real_runtime.json
@@ -46,6 +50,7 @@ from .config import DEFAULT_CONFIG_DIR
 
 __all__ = [
     "DEFAULT_STATE_PATH",
+    "DLC_TYPE_ALL_IN_ONE",
     "HeavyEnvStatus",
     "MANIFEST_NAME",
     "MARKER_NAME",
@@ -65,6 +70,7 @@ QUANTIZE_NAME = "llama-quantize.exe"
 PYTHON_RUNTIME_DIR = "python_runtime"
 PYTHON_ENV_DIR = "python_env"
 TRAINER_WORKER_NAME = "trainer_worker.py"
+DLC_TYPE_ALL_IN_ONE = "all_in_one"
 HEAVY_ENV_TIMEOUT_SECONDS = 120.0
 STATUS_INSTALLED = "installed"
 STATUS_NOT_INSTALLED = "not_installed"
@@ -106,6 +112,9 @@ class RuntimeStatus:
     python_env: Path | None = None
     trainer_worker: Path | None = None
     heavy_message: str = ""
+    dlc_type: str = ""
+    capabilities: tuple[str, ...] = field(default_factory=tuple)
+    all_in_one: bool = False
 
     @property
     def missing_reason(self) -> str:
@@ -124,6 +133,35 @@ class _EngineValidation:
     python_env: Path | None = None
     trainer_worker: Path | None = None
     heavy_training: bool = False
+    dlc_type: str = ""
+    capabilities: tuple[str, ...] = ()
+    all_in_one: bool = False
+
+
+def _parse_capabilities(value: Any) -> tuple[str, ...]:
+    if isinstance(value, str):
+        items = value.replace(",", " ").split()
+    elif isinstance(value, (list, tuple)):
+        items = [str(item) for item in value]
+    else:
+        return ()
+    normalized: list[str] = []
+    for item in items:
+        text = item.strip().lower()
+        if text and text not in normalized:
+            normalized.append(text)
+    return tuple(normalized)
+
+
+def _is_all_in_one_type(value: str) -> bool:
+    normalized = value.strip().lower().replace("-", "_").replace(" ", "_")
+    return normalized in {
+        "all_in_one",
+        "allinone",
+        "all_in_one_heavy",
+        "heavy_all_in_one",
+        "heavy_and_quantize",
+    }
 
 
 def _is_drive_root(path: Path) -> bool:
@@ -157,6 +195,28 @@ def _worker_candidates(engine_dir: Path) -> list[Path]:
     return candidates
 
 
+def _quantize_candidates(engine_dir: Path) -> list[Path]:
+    roots = [engine_dir]
+    nested = engine_dir / "runtime"
+    if nested.is_dir():
+        roots.append(nested)
+    candidates: list[Path] = []
+    for root in roots:
+        for relative in (
+            "",
+            "bin",
+            "llama.cpp",
+            "tools",
+            "runtime",
+            "runtime/bin",
+            "llama.cpp/build/bin",
+            "build/bin",
+        ):
+            folder = root / relative if relative else root
+            candidates.append(folder / QUANTIZE_NAME)
+    return candidates
+
+
 def _find_core(
     engine_dir: Path,
 ) -> tuple[
@@ -175,10 +235,11 @@ def _find_core(
     python_runtime = None
     python_env = None
     worker = None
-    for root in roots:
-        candidate = root / QUANTIZE_NAME
-        if exe is None and candidate.is_file():
+    for candidate in _quantize_candidates(engine_dir):
+        if candidate.is_file():
             exe = candidate
+            break
+    for root in roots:
         candidate = root / PYTHON_RUNTIME_DIR
         if python_runtime is None and candidate.is_dir():
             python_runtime = candidate
@@ -287,6 +348,44 @@ def validate_engine_dir(
             resolved,
         )
 
+    dlc_type = str(
+        data.get("type") or data.get("dlc_type") or ""
+    ).strip()
+    capabilities = _parse_capabilities(
+        data.get("capabilities", data.get("capability", []))
+    )
+    all_in_one = _is_all_in_one_type(dlc_type) or (
+        "quantize" in capabilities and "train" in capabilities
+    )
+    if all_in_one:
+        missing: list[str] = []
+        if exe is None:
+            missing.append("llama-quantize.exe")
+        if not heavy:
+            missing.append("python_env/python.exe")
+        if trainer_worker is None:
+            missing.append("heavy_worker.py")
+        heavy_task_candidates = (
+            resolved / "heavy_task.py",
+            resolved / PYTHON_ENV_DIR / "heavy_task.py",
+        )
+        if not any(
+            candidate.is_file() for candidate in heavy_task_candidates
+        ):
+            missing.append("heavy_task.py")
+        if missing:
+            return _EngineValidation(
+                False,
+                "全能 DLC 缺少核心组件："
+                + "、".join(missing),
+                resolved,
+                version=version,
+                components=components,
+                dlc_type=dlc_type,
+                capabilities=capabilities,
+                all_in_one=True,
+            )
+
     return _EngineValidation(
         True,
         "",
@@ -298,6 +397,9 @@ def validate_engine_dir(
         python_env=python_env,
         trainer_worker=trainer_worker,
         heavy_training=heavy,
+        dlc_type=dlc_type,
+        capabilities=capabilities,
+        all_in_one=all_in_one,
     )
 
 
@@ -403,6 +505,9 @@ class RuntimeManager:
             version=validation.version,
             components=validation.components,
             heavy_status=heavy_status,
+            dlc_type=validation.dlc_type,
+            capabilities=validation.capabilities,
+            all_in_one=validation.all_in_one,
         )
         self._last_error = ""
         return True
@@ -418,6 +523,18 @@ class RuntimeManager:
             f"[DEBUG] python.exe: {python_exe} "
             f"({'exists' if python_exe.is_file() else 'missing'})",
         ]
+        exe = next(
+            (
+                path
+                for path in _quantize_candidates(engine)
+                if path.is_file()
+            ),
+            None,
+        )
+        lines.append(
+            "[DEBUG] llama-quantize: "
+            + (str(exe) if exe else "missing")
+        )
         worker_candidates = _worker_candidates(engine)
         found = next(
             (path for path in worker_candidates if path.is_file()), None
@@ -668,7 +785,17 @@ class RuntimeManager:
         cuda_available = bool(data.get("cuda_available", False))
         heavy_message = str(data.get("heavy_message", ""))
         reason = "真实引擎 DLC 已导入，核心组件可用"
-        if validation.heavy_training:
+        if validation.all_in_one:
+            if heavy_verified:
+                reason = (
+                    "全能 DLC 已导入，量化与 PyTorch/transformers 训练环境可用"
+                )
+            else:
+                reason = (
+                    "全能 DLC 已导入，但训练环境校验失败"
+                    + (f"：{heavy_message}" if heavy_message else "")
+                )
+        elif validation.heavy_training:
             if heavy_verified:
                 reason = (
                     "重型训练引擎 DLC 已导入，PyTorch/transformers 可用"
@@ -694,6 +821,9 @@ class RuntimeManager:
             python_env=validation.python_env,
             trainer_worker=validation.trainer_worker,
             heavy_message=heavy_message,
+            dlc_type=validation.dlc_type,
+            capabilities=validation.capabilities,
+            all_in_one=validation.all_in_one,
         )
 
     def unload_engine(self) -> bool:
@@ -734,6 +864,9 @@ class RuntimeManager:
         version: str,
         components: tuple[str, ...],
         heavy_status: HeavyEnvStatus | None = None,
+        dlc_type: str = "",
+        capabilities: tuple[str, ...] = (),
+        all_in_one: bool = False,
     ) -> None:
         self._state_path.parent.mkdir(parents=True, exist_ok=True)
         state = {
@@ -741,6 +874,9 @@ class RuntimeManager:
             "engine_dir": str(engine_dir),
             "version": version or "DLC",
             "name": "FMzoz Real Engine DLC",
+            "type": dlc_type,
+            "capabilities": list(capabilities),
+            "all_in_one": bool(all_in_one),
             "imported_at": datetime.now(timezone.utc).isoformat(),
             "components": list(components),
             "heavy_training": bool(heavy_status is not None),

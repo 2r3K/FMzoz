@@ -1,4 +1,4 @@
-"""V2.0.0 指令微调 Mock 任务、LoRA 参数与真实接口预留测试。"""
+"""V2.2.0 指令微调 Mock 任务、LoRA 参数与真实链路前置条件测试。"""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from src.core.fine_tuner import (
     MODE_MOCK,
     MODE_REAL,
 )
+from src.core.runtime_manager import RuntimeManager
 
 
 def _write(path: Path, data: bytes = b"x") -> Path:
@@ -128,8 +129,12 @@ def test_lora_rank_and_learning_rate_change_trainable_params(
     assert "仅需 8GB 显存" in INSTRUCTION_FINETUNE_GUIDE
 
 
-def test_real_mode_raises_not_implemented_with_peft(tmp_path: Path) -> None:
-    model = _write(tmp_path / "model.gguf")
+def test_real_mode_without_heavy_dlc_errors_instead_of_mock(
+    tmp_path: Path,
+) -> None:
+    model = tmp_path / "Qwen2-1.5B"
+    model.mkdir()
+    (model / "config.json").write_text("{}", encoding="utf-8")
     job = InstructionFineTuningJob(
         base_model_path=str(model),
         dataset_dir=str(_dataset(tmp_path)),
@@ -139,17 +144,18 @@ def test_real_mode_raises_not_implemented_with_peft(tmp_path: Path) -> None:
         epochs=3,
         mode=MODE_REAL,
         duration_seconds=0.0,
+        runtime_manager=RuntimeManager(
+            state_path=tmp_path / "runtime.json"
+        ),
     )
 
-    with pytest.raises(NotImplementedError) as caught:
+    with pytest.raises(InstructionFineTuneError) as caught:
         job.run()
     message = str(caught.value)
-    assert "transformers.Trainer" in message
-    assert "peft" in message
-    assert "LoraConfig" in message
-    assert "get_peft_model" in message
-    assert "未来版本" in message
+    assert "未找到重型训练 DLC" in message
+    assert "heavy_worker.py" in message
     assert not list((tmp_path / "out").glob("*.gguf"))
+    assert not (tmp_path / "out" / "adapter_config.json").exists()
 
 
 def test_invalid_rank_dataset_learning_rate_and_epochs_are_rejected(

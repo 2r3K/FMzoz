@@ -520,6 +520,15 @@ QLabel#settingsHint {
     font-size: 11px;
 }
 
+QCheckBox#settingsForceRealCheck {
+    color: #e6edf7;
+    font-size: 13px;
+    font-weight: bold;
+    spacing: 9px;
+}
+
+
+
 QLabel#settingsVersion {
     background-color: #243044;
     color: #a8ccff;
@@ -1802,6 +1811,16 @@ QLabel#labRuntimeStatus[state="error"] {
     background-color: #2a1114;
     border: 1px solid #9c3b46;
     color: #ffc6cc;
+}
+
+QLabel#labRuntimeManifest {
+    background-color: #0a1820;
+    border: 1px solid #1d3d4b;
+    border-radius: 7px;
+    color: #93c6dc;
+    font-family: "Consolas", "Cascadia Mono", monospace;
+    font-size: 10px;
+    padding: 6px 10px;
 }
 
 QLabel#labCapabilityBanner {

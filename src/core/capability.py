@@ -139,10 +139,20 @@ class CapabilityReport:
 
 
 class CapabilityManager:
-    """根据硬件评估实验室功能的真实/模拟执行权限。"""
+    """根据硬件评估实验室功能的真实/模拟执行权限。
 
-    def __init__(self, hardware: Any | None = None) -> None:
+    ``force_real`` 只关闭 UI 的 Mock 自动降级，不会改变硬件分级本身；
+    真正的组件检查与低配确认仍在 UI/执行入口完成。
+    """
+
+    def __init__(
+        self,
+        hardware: Any | None = None,
+        *,
+        force_real: bool = False,
+    ) -> None:
         self._hardware = hardware
+        self._force_real = bool(force_real)
         self._report = self._assess(hardware)
 
     @classmethod
@@ -156,6 +166,14 @@ class CapabilityManager:
     @property
     def report(self) -> CapabilityReport:
         return self._report
+
+    @property
+    def force_real(self) -> bool:
+        return self._force_real
+
+    def set_force_real(self, force_real: bool) -> None:
+        """设置后立刻影响 can_run，不需要重启或重新扫描硬件。"""
+        self._force_real = bool(force_real)
 
     @property
     def tier(self) -> str:
@@ -179,11 +197,11 @@ class CapabilityManager:
 
     @property
     def demo_mode(self) -> bool:
-        return self.is_low
+        return self.is_low and not self._force_real
 
     @property
     def real_mode_unlocked(self) -> bool:
-        return self.is_high
+        return self.is_high or self._force_real
 
     @property
     def reason(self) -> str:
@@ -204,16 +222,26 @@ class CapabilityManager:
             return ""
         return _FEATURE_ALIASES.get(feature_name.strip().lower(), "")
 
-    def can_run(self, feature_name: str) -> bool:
-        """feature_name 对应功能是否达到真实执行门槛。
-
-        未知功能一律返回 False（fail closed），避免未来新增功能时误解锁。
-        """
+    def hardware_can_run(self, feature_name: str) -> bool:
+        """仅按硬件门槛判断，不受 force_real 影响。"""
         feature = self.normalize_feature(feature_name)
         required = _FEATURE_REQUIREMENTS.get(feature)
         if required is None:
             return False
         return _TIER_RANK[self.tier] >= _TIER_RANK[required]
+
+    def can_run(self, feature_name: str) -> bool:
+        """feature_name 对应功能是否允许真实执行。
+
+        未知功能一律返回 False（fail closed）；``force_real=True`` 时，
+        已知功能跳过硬件门槛，是否真的可执行由 UI 继续检查 DLC 组件。
+        """
+        feature = self.normalize_feature(feature_name)
+        if not feature:
+            return False
+        if self._force_real:
+            return True
+        return self.hardware_can_run(feature)
 
     def required_tier(self, feature_name: str) -> str | None:
         feature = self.normalize_feature(feature_name)

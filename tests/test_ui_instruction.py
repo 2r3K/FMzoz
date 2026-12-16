@@ -1,4 +1,4 @@
-"""V2.0.0 指令微调 UI：LoRA 参数、引导文案、日志流与六按钮首页测试。"""
+"""V2.1.0 指令微调 UI：LoRA 参数、引导文案、日志流与六按钮首页测试。"""
 
 from __future__ import annotations
 
@@ -189,7 +189,7 @@ def test_mock_instruction_streams_logs_and_writes_gguf(
     panel.close()
 
 
-def test_mid_tier_instruction_reports_not_implemented(
+def test_mid_tier_without_heavy_dlc_falls_back_to_mock(
     app: QApplication, tmp_path: Path
 ) -> None:
     panel, model, dataset, output = _setup(
@@ -217,14 +217,14 @@ def test_mid_tier_instruction_reports_not_implemented(
     panel.instruction_start_button.click()
     _wait(app, lambda: panel._instruction_worker is None)
 
-    assert panel.instruction_last_output is None
+    assert panel.instruction_last_output is not None
+    assert panel.instruction_last_output.is_file()
     log = panel.instruction_log_edit.toPlainText()
-    assert "transformers.Trainer" in log
-    assert "LoraConfig" in log
-    assert "get_peft_model" in log
+    assert "演示模拟" in log
+    assert "Formatting instruction dataset" in log
     assert panel.instruction_success_label.isHidden() is False
-    assert "失败" in panel.instruction_success_label.text()
-    assert not list(output.glob("*.gguf"))
+    assert "指令微调完成" in panel.instruction_success_label.text()
+    assert "模拟" in panel.instruction_success_label.text()
     panel.close()
 
 

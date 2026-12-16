@@ -1,13 +1,16 @@
-r"""实验室量化器（Mock 架构验证，纯逻辑层）。
+r"""实验室量化引擎（Mock 演示 + 真实 llama-quantize 调用）。
 
-重要说明：量化功能目前为架构验证与 UI 模拟。底层真实 C++ llama-quantize
-集成将在未来的版本中通过打包二进制文件实现。
-
-当前实现：
+Mock 模式：
 1. 扫描模型目录中的 safetensors / pth / pt / bin / ckpt 文件；
 2. 用 ``threading.Event`` 按 10 秒时间轴模拟量化进度；
-3. 输出一段带 GGUF 魔数的 64 KB 假数据，便于验证 UI、目录写入与文件命名；
-4. 不加载真实权重、不调用 llama.cpp、不消耗真实显存。
+3. 输出一段带 GGUF 魔数的 64 KB 假数据，便于验证 UI、目录写入与文件命名。
+
+真实模式：
+1. 从 DLC 目录解析 ``llama-quantize.exe``；
+2. 以 ``llama-quantize.exe input.gguf output.gguf Q4_K_M`` 调用；
+3. 通过 ``subprocess.Popen`` 实时读取 stdout/stderr；
+4. 支持取消，校验返回码、输出文件大小与 GGUF 文件头；
+5. 工具链缺失时明确报错，不伪造成功。
 
 该模块不依赖 PySide6；UI 层用 QThread 调用 :meth:`QuantizerEngine.start_quantization`，
 把进度/日志回调转成 Qt 信号。
@@ -16,6 +19,7 @@ r"""实验室量化器（Mock 架构验证，纯逻辑层）。
 from __future__ import annotations
 
 import os
+import queue
 import re
 import shutil
 import subprocess
@@ -26,17 +30,31 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from .model_files import (
+    is_auxiliary_gguf,
+    is_scan_root_allowed,
+    is_supported_weight_file,
+)
+from .stall_watchdog import (
+    DEFAULT_STALL_TIMEOUT_SECONDS,
+    EMERGENCY_BRAKE_DISABLED_MESSAGE,
+    StallWatchdog,
+    emergency_brake_interrupted_message,
+)
+
 __all__ = [
     "DEFAULT_FORMAT",
     "DEFAULT_DURATION_SECONDS",
     "MODE_AUTO",
     "MODE_MOCK",
     "MODE_REAL",
+    "MIN_REAL_OUTPUT_BYTES",
     "QUANT_FORMATS",
     "SIMULATION_NOTICE",
     "SUPPORTED_EXTENSIONS",
     "QuantizableModel",
     "QuantizationCancelled",
+    "QuantizationEmergencyBrake",
     "QuantizerEngine",
     "QuantizerError",
     "QuantizerToolchainError",
@@ -47,6 +65,7 @@ QUANT_FORMATS = ("Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0")
 DEFAULT_FORMAT = "Q4_K_M"
 DEFAULT_DURATION_SECONDS = 10.0
 SIMULATED_FILE_BYTES = 64 * 1024
+MIN_REAL_OUTPUT_BYTES = 1024
 MAX_SCAN_MODELS = 300
 
 MODE_MOCK = "mock"
@@ -54,8 +73,8 @@ MODE_REAL = "real"
 MODE_AUTO = "auto"
 
 SIMULATION_NOTICE = (
-    "量化功能目前为架构验证与 UI 模拟。底层真实 C++ llama-quantize "
-    "集成将在未来的版本中通过打包二进制文件实现。"
+    "量化当前使用 Mock 演示。真实 GGUF 量化需要导入提供 "
+    "llama-quantize.exe 的 DLC；Mock 输出不会伪装成真实量化结果。"
 )
 
 _ILLEGAL_FILENAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -80,6 +99,10 @@ class QuantizerError(RuntimeError):
 
 class QuantizationCancelled(RuntimeError):
     """用户中止了模拟量化任务。"""
+
+
+class QuantizationEmergencyBrake(QuantizerError):
+    """量化子进程长时间无输出，被紧急制动中断。"""
 
 
 class QuantizerToolchainError(QuantizerError):
@@ -122,11 +145,26 @@ class QuantizerEngine:
         *,
         duration_seconds: float = DEFAULT_DURATION_SECONDS,
         simulated_file_bytes: int = SIMULATED_FILE_BYTES,
+        min_real_output_bytes: int = MIN_REAL_OUTPUT_BYTES,
         llama_quantize_path: str | os.PathLike[str] | None = None,
         subprocess_runner: Callable[..., Any] | None = None,
+        emergency_brake: bool = True,
+        stall_timeout_seconds: float | None = None,
     ) -> None:
         self._duration_seconds = max(0.0, float(duration_seconds))
         self._simulated_file_bytes = max(1024, int(simulated_file_bytes))
+        self._min_real_output_bytes = max(
+            4, int(min_real_output_bytes)
+        )
+        self._emergency_brake = bool(emergency_brake)
+        self._stall_timeout_seconds = max(
+            0.001,
+            float(
+                DEFAULT_STALL_TIMEOUT_SECONDS
+                if stall_timeout_seconds is None
+                else stall_timeout_seconds
+            ),
+        )
         self._llama_quantize_path = (
             Path(llama_quantize_path).expanduser()
             if llama_quantize_path is not None
@@ -142,6 +180,18 @@ class QuantizerEngine:
     @property
     def simulated_file_bytes(self) -> int:
         return self._simulated_file_bytes
+
+    @property
+    def emergency_brake_enabled(self) -> bool:
+        return self._emergency_brake
+
+    @property
+    def stall_timeout_seconds(self) -> float:
+        return self._stall_timeout_seconds
+
+    def set_emergency_brake(self, enabled: bool) -> None:
+        """设置页保存后调用，使后续量化任务立即使用新的制动开关。"""
+        self._emergency_brake = bool(enabled)
 
     @property
     def real_toolchain_available(self) -> bool:
@@ -187,6 +237,8 @@ class QuantizerEngine:
                 root_path = root_path.resolve()
             except OSError:
                 continue
+            if not is_scan_root_allowed(root_path):
+                continue
 
             for dirpath, dirnames, filenames in os.walk(root_path):
                 dirnames[:] = [
@@ -201,6 +253,8 @@ class QuantizerEngine:
                     suffix = Path(filename).suffix.lower()
                     if suffix not in suffixes:
                         continue
+                    if suffix == ".gguf" and is_auxiliary_gguf(filename):
+                        continue
                     path = current / filename
                     try:
                         if not path.is_file():
@@ -210,6 +264,10 @@ class QuantizerEngine:
                     except OSError:
                         continue
                     if stat.st_size <= 0:
+                        continue
+                    if not is_supported_weight_file(
+                        path, suffix, int(stat.st_size)
+                    ):
                         continue
                     key = os.path.normcase(str(resolved))
                     if key in unique:
@@ -270,6 +328,7 @@ class QuantizerEngine:
         mode: str = MODE_MOCK,
         on_progress: Callable[[int, str], None] | None = None,
         cancel_event: threading.Event | None = None,
+        dlc_path: str | os.PathLike[str] | None = None,
     ) -> Path:
         """执行量化入口，支持 Mock 与 Real 两种模式。
 
@@ -327,6 +386,7 @@ class QuantizerEngine:
                 fmt,
                 on_progress=on_progress,
                 cancel_event=cancel_event,
+                dlc_path=dlc_path,
             )
         if selected_mode != MODE_MOCK:
             raise QuantizerError(f"未知量化模式：{mode}")
@@ -395,23 +455,43 @@ class QuantizerEngine:
     # 真实量化（预留外部 llama-quantize 调用；不伪装成功）
     # ------------------------------------------------------------------
 
-    def resolve_llama_quantize(self) -> Path | None:
+    def resolve_llama_quantize(
+        self, dlc_path: str | os.PathLike[str] | None = None
+    ) -> Path | None:
         """查找 llama-quantize 可执行文件。
 
         查找顺序：
-        1. 构造参数 ``llama_quantize_path``；
+        1. 构造参数 / :meth:`set_llama_quantize_path`；
         2. 环境变量 ``FMZOZ_LLAMA_QUANTIZE``；
-        3. 打包目录 / 项目 ``tools`` 下的常见位置；
-        4. PATH 中的 ``llama-quantize``。
+        3. 指定 DLC 目录下的常见位置；
+        4. 打包目录 / 项目 ``tools`` 下的常见位置；
+        5. PATH 中的 ``llama-quantize``。
         """
         if self._llama_quantize_path is not None:
             path = self._llama_quantize_path
-            return path if path.is_file() else None
-
+            if path.is_file():
+                return path
         candidates: list[Path] = []
         env_path = os.environ.get("FMZOZ_LLAMA_QUANTIZE", "").strip()
         if env_path:
             candidates.append(Path(env_path).expanduser())
+        if dlc_path is not None:
+            root = Path(dlc_path).expanduser()
+            for relative in (
+                "",
+                "bin",
+                "llama.cpp",
+                "tools",
+                "runtime",
+                "runtime/bin",
+                "llama.cpp/build/bin",
+                "build/bin",
+            ):
+                folder = root / relative if relative else root
+                candidates.append(folder / "llama-quantize.exe")
+                candidates.append(folder / "llama-quantize")
+                candidates.append(folder / "llama-quantize.bat")
+                candidates.append(folder / "llama-quantize.cmd")
         exe_dir = Path(sys.executable).resolve().parent
         candidates.extend(
             (
@@ -444,18 +524,12 @@ class QuantizerEngine:
         *,
         on_progress: Callable[[int, str], None] | None = None,
         cancel_event: threading.Event | None = None,
+        dlc_path: str | os.PathLike[str] | None = None,
     ) -> Path:
-        """真实量化接口骨架（外部 llama-quantize.exe）。
+        """真实量化：llama-quantize.exe input.gguf output.gguf Q4_K_M。
 
-        当前安装包不携带 C++ 工具链，因此本方法会明确报
-        :class:`QuantizerToolchainError`，绝不伪造成功。未来接入步骤：
-
-        1. 用 convert_hf_to_gguf.py 把 FP16/BF16 权重转成 F16 GGUF；
-        2. 调用 llama-quantize.exe <f16.gguf> <out.gguf> Q4_K_M；
-        3. 解析 stdout/stderr，把真实进度写入 UI 日志；
-        4. 校验输出文件头与大小。
-
-        本次已预留 subprocess 调用和工具路径解析，便于之后打包二进制。
+        需要 F16/BF16 GGUF 输入。工具链缺失、返回码非 0、输出文件不存在、
+        过小或不是 GGUF 时都会明确报错，绝不伪造成功。
         """
         source = Path(input_path).expanduser()
         destination = Path(output_path).expanduser()
@@ -469,11 +543,10 @@ class QuantizerEngine:
                 "真实量化需要 GGUF 输入：请先接入 HF→GGUF 转换"
                 "（convert_hf_to_gguf.py），再进行 llama-quantize。"
             )
-        executable = self.resolve_llama_quantize()
+        executable = self.resolve_llama_quantize(dlc_path=dlc_path)
         if executable is None:
             raise QuantizerToolchainError(
-                "未找到 llama-quantize.exe。真实模式需要额外打包 "
-                "llama.cpp 工具链；当前机器只能使用模拟模式。"
+                "未找到 llama-quantize.exe，请导入包含该组件的量化 DLC 后再试。"
             )
         if cancel_event is not None and cancel_event.is_set():
             raise QuantizationCancelled("量化已中止")
@@ -485,12 +558,9 @@ class QuantizerEngine:
                 f"无法创建输出目录：{destination.parent}（{exc}）"
             ) from exc
 
-        command = [
-            str(executable),
-            str(source),
-            str(destination),
-            fmt,
-        ]
+        command = self._build_command(
+            executable, source, destination, fmt
+        )
         self._emit(
             on_progress,
             5,
@@ -546,12 +616,64 @@ class QuantizerEngine:
             raise QuantizerToolchainError(
                 "llama-quantize 返回成功但未生成输出文件"
             )
+        self._validate_real_output(destination)
         self._emit(
             on_progress,
             100,
-            f"真实量化完成：{destination.name}",
+            f"真实量化完成：{destination.name}"
+            f"（{destination.stat().st_size / (1024 ** 2):.2f} MB）",
         )
         return destination
+
+    @staticmethod
+    def _build_command(
+        executable: Path,
+        source: Path,
+        destination: Path,
+        fmt: str,
+    ) -> list[str]:
+        """llama-quantize.exe input.gguf output.gguf Q4_K_M。"""
+        prefix: list[str] = []
+        if os.name == "nt" and executable.suffix.lower() in {
+            ".bat",
+            ".cmd",
+        }:
+            prefix = [
+                os.environ.get("COMSPEC", "cmd.exe"),
+                "/d",
+                "/c",
+            ]
+        return [
+            *prefix,
+            str(executable),
+            str(source),
+            str(destination),
+            fmt,
+        ]
+
+    def _validate_real_output(self, output_path: Path) -> None:
+        try:
+            size = output_path.stat().st_size
+        except OSError as exc:
+            raise QuantizerToolchainError(
+                f"无法读取量化输出：{output_path}（{exc}）"
+            ) from exc
+        if size < self._min_real_output_bytes:
+            raise QuantizerToolchainError(
+                f"量化输出文件过小（{size} 字节），疑似未真实完成："
+                f"{output_path.name}"
+            )
+        try:
+            with output_path.open("rb") as handle:
+                magic = handle.read(4)
+        except OSError as exc:
+            raise QuantizerToolchainError(
+                f"无法读取量化输出：{output_path}（{exc}）"
+            ) from exc
+        if magic != b"GGUF":
+            raise QuantizerToolchainError(
+                f"量化输出不是 GGUF 文件：{output_path.name}"
+            )
 
     def _run_streaming(
         self,
@@ -583,27 +705,110 @@ class QuantizerEngine:
             ) from exc
 
         lines: list[str] = []
+        output_queue: queue.Queue[str | None] = queue.Queue()
+        last_percent = 10
+        emit_lock = threading.Lock()
+
+        def emit(percent: int, message: str) -> None:
+            with emit_lock:
+                self._emit(on_progress, percent, message)
+
+        watchdog: StallWatchdog | None = None
+        if self._emergency_brake:
+            def on_warning(text: str) -> None:
+                emit(last_percent, text)
+
+            watchdog = StallWatchdog(
+                process,
+                timeout_seconds=self._stall_timeout_seconds,
+                on_warning=on_warning,
+                terminate=self._terminate_process,
+            )
+
+        def reader() -> None:
+            try:
+                assert process.stdout is not None
+                for raw in iter(process.stdout.readline, ""):
+                    if watchdog is not None:
+                        watchdog.touch()
+                    output_queue.put(raw)
+            finally:
+                output_queue.put(None)
+
+        reader_thread = threading.Thread(
+            target=reader,
+            name="llama-quantize-reader",
+            daemon=True,
+        )
+        reader_thread.start()
+        if watchdog is not None:
+            watchdog.start()
+        else:
+            emit(10, EMERGENCY_BRAKE_DISABLED_MESSAGE)
+
+        interrupted = False
         try:
-            assert process.stdout is not None
-            for line in iter(process.stdout.readline, ""):
+            while True:
                 if cancel_event is not None and cancel_event.is_set():
-                    process.terminate()
-                    try:
-                        process.wait(timeout=3)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
+                    self._terminate_process(process)
                     raise QuantizationCancelled("量化已中止")
+                if watchdog is not None and watchdog.triggered:
+                    interrupted = True
+                    break
+                try:
+                    line = output_queue.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                if line is None:
+                    break
                 text = line.strip()
                 if not text:
                     continue
                 lines.append(text)
                 percent = min(95, 10 + len(lines) * 2)
-                self._emit(on_progress, percent, text[:500])
-            returncode = process.wait()
+                last_percent = percent
+                emit(percent, text[:500])
+        except BaseException:
+            poll = getattr(process, "poll", None)
+            if callable(poll):
+                try:
+                    if poll() is None:
+                        self._terminate_process(process)
+                except Exception:  # noqa: BLE001 - 清理路径不掩盖原异常
+                    pass
+            raise
         finally:
+            if watchdog is not None:
+                watchdog.stop()
+            reader_thread.join(timeout=2)
             if process.stdout is not None:
-                process.stdout.close()
+                try:
+                    process.stdout.close()
+                except OSError:
+                    pass
+        if watchdog is not None and watchdog.triggered:
+            interrupted = True
+        if interrupted:
+            self._terminate_process(process)
+            raise QuantizationEmergencyBrake(
+                emergency_brake_interrupted_message(
+                    self._stall_timeout_seconds
+                )
+            )
+        returncode = process.wait()
         return int(returncode), lines
+
+    @staticmethod
+    def _terminate_process(process: Any) -> None:
+        process.terminate()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
 
     def _coerce_input(
         self, input_model: QuantizableModel | str | os.PathLike[str]

@@ -1,4 +1,4 @@
-"""V2.0.0 实验室 UI、扫描与模拟量化流程测试。"""
+"""V2.1.0 实验室 UI、扫描与模拟量化流程测试。"""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from src.ui.main_window import MainWindow  # noqa: E402
 from src.ui.widgets.lab_panel import LabPanel, RUNTIME_MISSING_BANNER  # noqa: E402
 from tests.lab_helpers import wait_for_lab_scan  # noqa: E402
 from tests.runtime_helpers import install_ready_runtime  # noqa: E402
+from tests.weight_helpers import write_fake_weight  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -68,9 +69,7 @@ def test_model_scan_shows_progress_bar(
 
 
 def _write_model(path: Path, size: int = 2048) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"x" * size)
-    return path
+    return write_fake_weight(path, size)
 
 
 def test_lab_entrance_requires_manual_scan(
@@ -85,7 +84,7 @@ def test_lab_entrance_requires_manual_scan(
     )
 
     assert panel.page_stack.currentWidget() is panel.entry_page
-    assert panel.model_table.rowCount() == 0
+    assert panel.model_combo.count() == 1
     assert "尚未扫描" in panel.scan_status_label.text()
     assert "实验性功能" in panel.warning_label.text()
     assert "演示模拟模式" in panel.capability_label.text()
@@ -94,15 +93,58 @@ def test_lab_entrance_requires_manual_scan(
     panel.open_quantizer_button.click()
     app.processEvents()
     assert panel.page_stack.currentWidget() is panel.quantizer_page
-    assert panel.model_table.rowCount() == 0
+    assert panel.model_combo.count() == 1
     assert panel.options_frame.isHidden() is True
+    assert panel.input_dir_edit.text().endswith("models")
 
     panel.scan_button.click()
     app.processEvents()
-    assert panel.model_table.rowCount() == 1
-    assert panel.model_table.item(0, 0).text() == "Qwen2.5-14B-BF16"
-    assert panel.model_table.item(0, 1).text() == "SAFETENSORS"
+    assert panel.model_combo.count() == 2
+    assert panel.model_combo.itemText(1).startswith(
+        "Qwen2.5-14B-BF16"
+    )
+    assert panel.model_combo.itemData(1) == str(model)
+    assert panel.model_combo.currentIndex() == 0
     assert panel.options_frame.isHidden() is True
+    panel.close()
+
+
+def test_quantizer_scans_only_selected_input_dir(
+    app: QApplication, tmp_path: Path
+) -> None:
+    root = tmp_path / "models"
+    first = _write_model(root / "A" / "model.safetensors")
+    _write_model(root / "B" / "model.safetensors")
+    panel = LabPanel(
+        FakeLibrary(root),
+        quantizer=QuantizerEngine(duration_seconds=0.0),
+    )
+    panel.show_quantizer()
+    panel.input_dir_edit.setText(str(first.parent))
+    panel.scan_button.click()
+    app.processEvents()
+
+    assert panel.model_combo.count() == 2
+    assert panel.model_combo.itemData(1) == str(first)
+    assert "model.safetensors" in panel.model_combo.itemText(1)
+    panel.close()
+
+
+def test_quantizer_refuses_drive_root_as_input(
+    app: QApplication, tmp_path: Path
+) -> None:
+    root = tmp_path / "models"
+    _write_model(root / "demo" / "model.safetensors")
+    panel = LabPanel(
+        FakeLibrary(root),
+        quantizer=QuantizerEngine(duration_seconds=0.0),
+    )
+    panel.input_dir_edit.setText(tmp_path.anchor)
+    panel.scan_button.click()
+    app.processEvents()
+
+    assert "不能是磁盘根目录" in panel.scan_status_label.text()
+    assert panel.model_combo.count() == 1
     panel.close()
 
 
@@ -110,7 +152,9 @@ def test_selecting_model_shows_options_and_saves_gguf(
     app: QApplication, tmp_path: Path
 ) -> None:
     root = tmp_path / "models"
-    _write_model(root / "DeepSeek-R1-7B-FP16" / "model.safetensors")
+    model_path = _write_model(
+        root / "DeepSeek-R1-7B-FP16" / "model.safetensors"
+    )
     panel = LabPanel(
         FakeLibrary(root),
         quantizer=QuantizerEngine(duration_seconds=0.0),
@@ -118,9 +162,11 @@ def test_selecting_model_shows_options_and_saves_gguf(
     panel.show_quantizer()
     panel.scan_button.click()
     app.processEvents()
-    assert panel.model_table.rowCount() == 1
+    assert panel.model_combo.count() == 2
 
-    panel.model_table.selectRow(0)
+    panel.model_combo.setCurrentIndex(
+        panel.model_combo.findData(str(model_path))
+    )
     app.processEvents()
     assert panel.selected_model is not None
     assert panel.options_frame.isHidden() is False
@@ -198,7 +244,7 @@ def test_high_tier_triggers_real_framework(
     app: QApplication, tmp_path: Path
 ) -> None:
     root = tmp_path / "models"
-    _write_model(root / "demo" / "model.safetensors")
+    model_path = _write_model(root / "demo" / "model.safetensors")
     high = HardwareInfo(
         ram_total_gb=64.0,
         vram_total_gb=24.0,
@@ -218,7 +264,9 @@ def test_high_tier_triggers_real_framework(
     panel.show_quantizer()
     panel.scan_button.click()
     app.processEvents()
-    panel.model_table.selectRow(0)
+    panel.model_combo.setCurrentIndex(
+        panel.model_combo.findData(str(model_path))
+    )
     panel.output_edit.setText(str(tmp_path / "out"))
     panel.start_button.click()
     _wait(app, lambda: panel._worker is None)
@@ -237,7 +285,7 @@ def test_lab_shutdown_cancels_running_mock(
     app: QApplication, tmp_path: Path
 ) -> None:
     root = tmp_path / "models"
-    _write_model(root / "demo" / "model.safetensors")
+    model_path = _write_model(root / "demo" / "model.safetensors")
     panel = LabPanel(
         FakeLibrary(root),
         quantizer=QuantizerEngine(duration_seconds=10.0),
@@ -245,7 +293,9 @@ def test_lab_shutdown_cancels_running_mock(
     panel.show_quantizer()
     panel.scan_button.click()
     app.processEvents()
-    panel.model_table.selectRow(0)
+    panel.model_combo.setCurrentIndex(
+        panel.model_combo.findData(str(model_path))
+    )
     panel.output_edit.setText(str(tmp_path / "out"))
     panel.start_button.click()
     _wait(app, lambda: panel._worker is not None and panel._worker.isRunning())
@@ -254,6 +304,34 @@ def test_lab_shutdown_cancels_running_mock(
     assert panel.last_output is None
     assert not (tmp_path / "out" / "demo-Q4_K_M.gguf").exists()
     panel.close()
+
+
+def test_quantization_finished_refreshes_model_lists(
+    app: QApplication, tmp_path: Path, monkeypatch
+) -> None:
+    manager = ConfigManager(tmp_path / "settings.json")
+    window = MainWindow(auto_scan=False, config_manager=manager)
+    calls: list[str] = []
+    monkeypatch.setattr(
+        window.library_panel,
+        "refresh",
+        lambda: calls.append("library"),
+    )
+    monkeypatch.setattr(
+        window.chat_panel,
+        "refresh_models",
+        lambda: calls.append("chat"),
+    )
+    monkeypatch.setattr(
+        window.tools_panel,
+        "refresh_models",
+        lambda: calls.append("tools"),
+    )
+    window._on_quantization_finished(
+        str(tmp_path / "model-Q4_K_M.gguf")
+    )
+    assert calls == ["library", "chat", "tools"]
+    window.close()
 
 
 def test_main_window_has_lab_nav(
@@ -274,7 +352,7 @@ def test_main_window_has_lab_nav(
     assert window.nav_lab.isChecked() is True
     assert window._content_stack.currentWidget() is window.lab_panel
     assert "实验室" in window.status_label.text()
-    assert window.lab_panel.model_table.rowCount() == 0
+    assert window.lab_panel.model_combo.count() == 1
     window.close()
 
 

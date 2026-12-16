@@ -1,14 +1,14 @@
-r"""实验室模型蒸馏：Mock 任务 + 真实接口预留。
+r"""实验室模型蒸馏：Mock 任务 + 重型 DLC 真实训练。
 
 - Mock 模式：低/中配机器使用，12 秒模拟教师软标签、学生反向传播，
-  疯狂输出 Loss/Epoch/LR 日志，并写出几十 KB 的占位 .gguf；
-- Real 模式：高配机器预留 Hugging Face transformers + Trainer /
-  DeepSpeed / peft 接口；当前明确抛 NotImplementedError，绝不伪装成功。
+  输出 Loss/Epoch/LR 日志，并写出几十 KB 的占位 .gguf；
+- Real 模式：通过重型 DLC 的 ``heavy_worker.py --task distill`` 执行真实
+  教师/学生蒸馏。教师前向在 ``torch.no_grad()`` 下生成软标签，学生用
+  KL 散度 + 交叉熵训练；支持 standard_kd / feature_alignment /
+  attention_transfer。缺少依赖或模型/数据不合法时输出中文错误，绝不回退 Mock。
 
-真实蒸馏通常需要：
-transformers、datasets、accelerate、torch；
-QLoRA 场景额外需要 peft、bitsandbytes；
-大模型教师推理可能需要 DeepSpeed 或 vLLM。
+真实蒸馏通常需要 torch、transformers、datasets、accelerate；
+可选依赖 neural-compressor 只影响剪枝增强，不会影响本模块。
 """
 
 from __future__ import annotations
@@ -19,9 +19,14 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Any, Callable, Iterable
 
 from .capability import FEATURE_DISTILL, CapabilityManager
+from .heavy_runner import HeavyTrainingConfig
+from .heavy_task import (
+    execute_heavy_task,
+    validate_causal_model_output,
+)
 
 __all__ = [
     "DISTILL_STRATEGIES",
@@ -77,7 +82,7 @@ class DistillationCancelled(RuntimeError):
 
 
 class DistillNotImplementedError(NotImplementedError):
-    """真实蒸馏尚未接入。"""
+    """旧版 Distiller 门面的占位错误；真实执行请使用 DistillationJob。"""
 
 
 @dataclass(frozen=True)
@@ -189,6 +194,20 @@ class DistillationJob:
     mode: str = MODE_MOCK
     duration_seconds: float = DEFAULT_DURATION_SECONDS
     simulated_file_bytes: int = SIMULATED_FILE_BYTES
+    force_real: bool = False
+    dlc_path: str = ""
+    python_executable: str = ""
+    runtime_manager: Any | None = field(
+        default=None, repr=False, compare=False
+    )
+    temperature: float = 2.0
+    alpha: float = 0.5
+    learning_rate: float = 5e-5
+    epochs: int = 3
+    batch_size: int = 1
+    max_length: int = 2048
+    emergency_brake: bool = True
+    stall_timeout_seconds: float | None = None
 
     def run(
         self,
@@ -223,8 +242,18 @@ class DistillationJob:
         except OSError as exc:
             raise DistillationError(f"无法创建输出目录：{output_dir}（{exc}）") from exc
 
-        if str(self.mode).lower() == MODE_REAL:
-            self._run_real(teacher, student, strategy)
+        mode = str(self.mode or MODE_MOCK).lower()
+        if mode not in (MODE_MOCK, MODE_REAL):
+            raise DistillationError(f"未知蒸馏模式：{self.mode}")
+        if mode == MODE_REAL or bool(self.force_real):
+            return self._run_real(
+                teacher,
+                student,
+                strategy,
+                output_dir,
+                on_progress=on_progress,
+                cancel_event=cancel_event,
+            )
         return self._run_mock(
             teacher,
             student,
@@ -240,23 +269,52 @@ class DistillationJob:
         teacher: DistillModelInfo,
         student: DistillModelInfo,
         strategy: str,
-    ) -> None:
-        """真实蒸馏接口预留。
-
-        未来实现建议：
-        1. transformers.AutoModelForCausalLM 加载教师/学生；
-        2. datasets 读取 .jsonl/.txt，DataLoader 分批；
-        3. 教师前向生成 logits/soft labels，学生 KLDivLoss 反向传播；
-        4. 特征对齐/注意力迁移需要 hook 中间层；
-        5. 保存学生权重并导出 GGUF（需要额外工具链）。
-
-        当前安装包未携带 torch/transformers/peft/DeepSpeed，也尚未实现
-        训练循环，因此明确抛 NotImplementedError，而不是伪造成功。
-        """
-        raise NotImplementedError(
-            "真实蒸馏需要 Hugging Face transformers + Trainer / DeepSpeed / peft，"
-            "将在未来版本支持；当前高配机器也仅预留接口。"
-            f"（teacher={teacher.name}, student={student.name}, strategy={strategy}）"
+        output_dir: Path,
+        *,
+        on_progress: Callable[[int, str], None] | None,
+        cancel_event: threading.Event | None,
+    ) -> Path:
+        """通过重型 DLC 的 heavy_worker.py 执行真实蒸馏。"""
+        config = HeavyTrainingConfig(
+            task="distill",
+            teacher_model_path=str(teacher.path),
+            student_model_path=str(student.path),
+            dataset_dir=str(Path(self.dataset_dir).expanduser()),
+            output_dir=str(output_dir),
+            strategy=strategy,
+            temperature=float(self.temperature),
+            alpha=float(self.alpha),
+            epochs=int(self.epochs),
+            learning_rate=float(self.learning_rate),
+            batch_size=int(self.batch_size),
+            max_length=int(self.max_length),
+        )
+        info = (
+            f"[INFO] teacher={teacher.path} | student={student.path} | "
+            f"dataset={self.dataset_dir} | strategy={strategy} | "
+            f"temperature={self.temperature} | alpha={self.alpha} | "
+            f"epochs={self.epochs} | lr={self.learning_rate:g}"
+        )
+        return execute_heavy_task(
+            config,
+            dlc_path=self.dlc_path,
+            python_executable=self.python_executable,
+            runtime_manager=self.runtime_manager,
+            on_progress=on_progress,
+            cancel_event=cancel_event,
+            label="蒸馏",
+            start_message="正在启动真实模型蒸馏…",
+            info_message=info,
+            validate_output=lambda root: validate_causal_model_output(
+                root,
+                label="蒸馏",
+                error_cls=DistillationError,
+            ),
+            error_cls=DistillationError,
+            cancel_cls=DistillationCancelled,
+            output_dir=output_dir,
+            emergency_brake=self.emergency_brake,
+            stall_timeout_seconds=self.stall_timeout_seconds,
         )
 
     def _run_mock(
@@ -456,5 +514,6 @@ class Distiller:
                 "当前硬件未达到蒸馏门槛（需要高配机器）"
             )
         raise DistillNotImplementedError(
-            "蒸馏接口已预留，真实 logits 蒸馏将在后续版本接入"
+            "旧版 Distiller 门面不直接执行训练；请使用实验室蒸馏页面，"
+            "通过 heavy_worker.py 与教师 logits 蒸馏执行真实训练"
         )

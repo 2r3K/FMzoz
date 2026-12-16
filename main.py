@@ -352,7 +352,7 @@ def main() -> int:
     try:
         from src import __version__ as app_version
     except Exception:  # noqa: BLE001
-        app_version = "2.0.0"
+        app_version = "2.3.2"
 
     app = QApplication(sys.argv)
     app.setApplicationName("FMzoz")

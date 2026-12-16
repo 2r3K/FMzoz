@@ -201,7 +201,7 @@ def test_estimate_fields_are_consistent() -> None:
 def test_model_database_is_reasonable() -> None:
     specs = rec._MODEL_DB
 
-    assert 20 <= len(specs) <= 40, "V2.0.0 模型库应包含 20-40 个条目"
+    assert 20 <= len(specs) <= 40, "V2.1.0 模型库应包含 20-40 个条目"
     assert len({spec.key for spec in specs}) == len(specs), "模型 key 重复"
 
     for spec in specs:

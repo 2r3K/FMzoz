@@ -378,6 +378,9 @@ class MainWindow(QMainWindow):
             hardware=self._hardware,
         )
         self.lab_panel.status_message.connect(self._on_chat_status)
+        self.lab_panel.quantization_finished.connect(
+            self._on_quantization_finished
+        )
         self._content_stack.addWidget(self._recommend_page)
         self._content_stack.addWidget(self.library_panel)
         self._content_stack.addWidget(self.chat_panel)
@@ -594,6 +597,16 @@ class MainWindow(QMainWindow):
         self.tools_panel.on_shown()
 
     @Slot(str)
+    def _on_quantization_finished(self, output_path: str) -> None:
+        """真实/模拟量化完成后刷新本地模型库与模型下拉框。"""
+        self.library_panel.refresh()
+        self.chat_panel.refresh_models()
+        self.tools_panel.refresh_models()
+        self.status_label.setText(
+            f"实验室：量化完成，正在刷新模型库 · {output_path}"
+        )
+
+    @Slot(str)
     def _on_chat_status(self, message: str) -> None:
         """对话页状态同步到底部状态栏；下载进行中时不抢占下载提示。"""
         if self._active_handle is None:
@@ -615,6 +628,12 @@ class MainWindow(QMainWindow):
     @Slot(object)
     def _on_settings_saved(self, config) -> None:
         """设置保存后：热重载下载源、存储路径与模型库。"""
+        self.lab_panel.set_force_real(
+            bool(getattr(config, "lab_force_real", False))
+        )
+        self.lab_panel.set_emergency_brake(
+            bool(getattr(config, "lab_emergency_brake", True))
+        )
         self._replace_downloader()
 
         try:

@@ -17,7 +17,7 @@ def install_ready_runtime(tmp_path: Path) -> RuntimeManager:
         json.dumps(
             {
                 "name": "FMzoz Test Engine DLC",
-                "version": "2.0.0-test",
+                "version": "2.1.0-test",
                 "components": ["llama.cpp", "python_runtime"],
             }
         ),

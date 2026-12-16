@@ -1,4 +1,4 @@
-"""V2.0.0 向量微调 UI：引导文案、Batch Size、Mock 日志与真实模式测试。"""
+"""V2.1.0 向量微调 UI：引导文案、Batch Size、Mock 日志与真实模式测试。"""
 
 from __future__ import annotations
 
@@ -152,7 +152,7 @@ def test_mock_embedding_streams_logs_and_writes_bin(
     panel.close()
 
 
-def test_mid_tier_embedding_reports_not_implemented(
+def test_mid_tier_without_heavy_dlc_keeps_mock_embedding(
     app: QApplication, tmp_path: Path
 ) -> None:
     panel, model, corpus, output = _setup(
@@ -175,19 +175,22 @@ def test_mid_tier_embedding_reports_not_implemented(
     panel.embedding_dataset_edit.setText(str(corpus))
     panel.embedding_output_edit.setText(str(output))
     app.processEvents()
-    assert panel.embedding_mode_badge.text() == "REAL MODE · TIER MID"
 
     panel.embedding_start_button.click()
-    _wait(app, lambda: panel._embedding_worker is None)
+    _wait(
+        app,
+        lambda: panel.embedding_last_output is not None
+        and panel._embedding_worker is None,
+    )
 
-    assert panel.embedding_last_output is None
+    result = panel.embedding_last_output
+    assert result is not None
+    assert result.is_file()
+    assert result.suffix == ".bin"
     log = panel.embedding_log_edit.toPlainText()
-    assert "sentence-transformers" in log
-    assert "MultipleNegativesRankingLoss" in log
-    assert "CosineSimilarityLoss" in log
-    assert panel.embedding_success_label.isHidden() is False
-    assert "失败" in panel.embedding_success_label.text()
-    assert not list(output.glob("*.bin"))
+    assert "Constructing triplet dataset" in log
+    assert "Embedding fine-tuning completed" in log
+    assert "失败" not in panel.embedding_success_label.text()
     panel.close()
 
 

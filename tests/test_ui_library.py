@@ -19,6 +19,7 @@ from src.core.config import ConfigManager  # noqa: E402
 from src.core.library import LocalModelManager  # noqa: E402
 from src.ui.main_window import MainWindow  # noqa: E402
 from src.ui.widgets.library_panel import EMPTY_TEXT  # noqa: E402
+from tests.weight_helpers import write_fake_weight  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -35,9 +36,7 @@ def _window(tmp_path: Path) -> tuple[MainWindow, LocalModelManager, Path]:
 
 
 def _write(path: Path, size: int) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"x" * size)
-    return path
+    return write_fake_weight(path, size)
 
 
 def _wait(app: QApplication, predicate, timeout: float = 4.0) -> None:
@@ -144,6 +143,23 @@ def test_library_lists_models(
     assert names == {"Qwen2.5-7B-Instruct", "Qwen2.5-1.5B-Instruct"}
     assert all(card.open_button.text() == "打开文件夹" for card in panel.cards)
     assert all(card.delete_button.text() == "删除" for card in panel.cards)
+    window.close()
+
+
+def test_library_filters_corrupt_and_auxiliary_gguf(
+    app: QApplication, tmp_path: Path
+) -> None:
+    window, _, root = _window(tmp_path)
+    _write(root / "Qwen2.5-7B-Instruct-Q4_K_M" / "qwen.gguf", 4096)
+    (root / "corrupt.gguf").write_bytes(b"not-gguf")
+    _write(root / "llama.cpp" / "ggml-vocab-qwen2.gguf", 4096)
+    _write(root / "qwen2-vl" / "mmproj-Qwen2-VL-Q8_0.gguf", 4096)
+
+    panel = _show_library(app, window)
+
+    assert len(panel.cards) == 1
+    assert panel.cards[0].model.path.name == "qwen.gguf"
+    assert panel.count_label.text() == "1 个模型"
     window.close()
 
 
